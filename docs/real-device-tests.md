@@ -18,6 +18,10 @@ If it is not reliable, tell me. The fallback is already designed: B taps the not
 ## 1b. Does the lock end by itself?
 Put B in airplane mode and force-quit the app after the lock goes up. At the end time, is the shield gone (without opening the app)? 15 min is the shortest the schedule allows.
 
+## 1c. Breaks shorter than iOS's 15-minute minimum (check this early too)
+iOS DeviceActivity schedules must be at least 15 minutes. For a 5 minute break (or a 1-minute custom one) the app asks iOS for a 15 minute window and uses `warningTime` so the "will end" callback fires when the short time is up (`ShieldController.schedule`, `OfflimitsMonitor`). That relies on `intervalWillEndWarning`, which I could not confirm.
+Test: B asks for a 5 minute break, A approves, B force-quits Offlimits and uses a locked app. At 5:00 is the shield back? If not, when? (The 15 minute window's real end is the backstop.) Tell me the result and I'll adjust.
+
 ## 2. Everything else
 | # | Test | Expect |
 |---|---|---|
@@ -28,7 +32,7 @@ Put B in airplane mode and force-quit the app after the lock goes up. At the end
 | 2.5 | B taps emergency unblock twice, then a third time | Third refused; A got told twice |
 | 2.6 | B turns "Let others lock me" off during a lock | Lock ends, A told |
 | 2.7 | B takes permission back | Lock ends, A told |
-| 2.8 | "Until I unlock it", wait 12 h or lower the cap in a test build | Lock ends at the cap |
+| 2.8 | "Until I unlock it", leave it overnight | Still on in the morning (there is no expiry); A can unlock |
 | 2.9 | B turns off Screen Time access for Offlimits in Settings, then opens Offlimits | A is told (can't detect while closed) |
 | 2.10 | B deletes the app during a lock | Write down what happens to the shield. Tell A in the UI if it drops |
 | 2.11 | A locks B who already has a lock | Refused: "They're already locked." |

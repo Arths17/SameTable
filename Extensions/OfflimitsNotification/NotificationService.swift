@@ -19,6 +19,7 @@ final class NotificationService: UNNotificationServiceExtension {
         switch info["type"] as? String {
         case "block": handleBlock(info)
         case "unblock": handleUnblock(info)
+        case "pause": handlePause(info)
         default: break
         }
         finish()
@@ -45,6 +46,13 @@ final class NotificationService: UNNotificationServiceExtension {
         guard ShieldController.raise(block) else { return }
         try? ShieldController.scheduleEnd(for: block)
         SharedStore.appliedRemotely = true
+    }
+
+    /// The locker approved a break. Drop the shield now and have iOS bring it back when the break ends.
+    private func handlePause(_ info: [AnyHashable: Any]) {
+        guard let id = info["blockId"] as? String, let block = SharedStore.activeBlock, block.blockId == id,
+              let raw = info["pausedUntil"] as? String, let ms = Double(raw) else { return }
+        try? ShieldController.pause(block, until: Date(timeIntervalSince1970: ms / 1000))
     }
 
     private func handleUnblock(_ info: [AnyHashable: Any]) {

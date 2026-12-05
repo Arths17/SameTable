@@ -515,7 +515,9 @@ final class FirebaseBackend: BackendService {
         let userRef = db.collection("users").document(me)
         batch.updateData(["blockingEnabled": on], forDocument: userRef)
         var told = Set<String>()
+        var ended: Block?
         if !on, let b = snap.blocks.first(where: { $0.toId == me && $0.status == .active && $0.isRunning(at: .now) }) {
+            ended = b
             batch.updateData(["status": "ended", "endedAt": FieldValue.serverTimestamp(), "endReason": "turnedOff"], forDocument: db.collection("blocks").document(b.id))
             batch.deleteDocument(db.collection("activeBlocks").document(me))
             batch.setData(activity("blockingTurnedOff", to: b.fromId, group: b.groupId), forDocument: db.collection("activity").document("\(b.id)_blockingTurnedOff"))
@@ -526,6 +528,7 @@ final class FirebaseBackend: BackendService {
             batch.setData(activity(on ? "blockingTurnedOn" : "blockingTurnedOff", to: blocker, group: nil), forDocument: db.collection("activity").document())
         }
         do { try await batch.commit() } catch { throw refused(error, "Couldn't change that.") }
+        if !on, let b = ended { notifyPush(kind: "activity", blockId: b.id, toId: b.fromId) }
     }
 
     func reportScreenTimeRevoked() async throws {
@@ -568,6 +571,7 @@ final class FirebaseBackend: BackendService {
         if let g = b.groupId { batch.deleteDocument(db.collection("groupPermissions").document("\(g)__\(me)__\(b.fromId)")) }
         else { batch.deleteDocument(db.collection("permissions").document("\(me)_\(b.fromId)")) }
         try await batch.commit()
+        notifyPush(kind: "activity", blockId: b.id, toId: b.fromId)
     }
 
     // MARK: - Permission
@@ -618,7 +622,7 @@ final class FirebaseBackend: BackendService {
                 try await ref.setData(fields)
             }
         } catch { throw refused(error, "Couldn't send that ask.") }
-        notifyPush(kind: "unblockRequest", blockId: blockId, toId: b.fromId)
+        notifyPush(kind: "ask", blockId: blockId, toId: b.fromId)
     }
 
     func respondToUnblockRequest(_ id: String, approve: Bool) async throws {
@@ -636,7 +640,7 @@ final class FirebaseBackend: BackendService {
             }
         }
         do { try await batch.commit() } catch { throw refused(error, "Couldn't answer that.") }
-        notifyPush(kind: "unblockAnswer", blockId: r.blockId, toId: r.fromId)
+        notifyPush(kind: "answer", blockId: r.blockId, toId: r.fromId)
     }
 
     // MARK: - Groups
@@ -703,7 +707,7 @@ final class FirebaseBackend: BackendService {
     /// The Firestore documents above are the truth. Pushing the news to a closed app needs a relay outside Firebase
     /// (see docs/instant-block.md); until that exists the other person's app learns about it when it is open.
     private func notifyPush(kind: String, blockId: String, toId: String) {
-        PushRelay.notify(kind: kind, blockId: blockId, toId: toId)
+        PushRelay.notify(kind: kind, id: blockId)
     }
 
     func registerDevice(token: String) {
@@ -715,9 +719,25 @@ final class FirebaseBackend: BackendService {
     func idToken() async -> String? { try? await Auth.auth().currentUser?.getIDToken() }
 }
 
-/// Where the push relay will plug in. Not built yet on purpose: it needs your Cloudflare and Apple setup first.
+/// Tells the push relay (a small Cloudflare Worker, docs/instant-block.md) that something just happened, so the other phone
+/// can be woken even if the app is closed. The relay re-checks everything against Firestore AS THE CALLER, so this call
+/// carries no authority of its own: it only carries the caller's login token and the id of the document.
+/// Does nothing until AppConfig.pushRelayURL is set. Failures are ignored: the Firestore write already happened.
 enum PushRelay {
-    static var endpoint: URL? { nil }       // set to the Worker URL once it exists (docs/instant-block.md)
-    static func notify(kind: String, blockId: String, toId: String) { /* no-op until the relay exists */ }
+    static func notify(kind: String, id: String) {
+        guard let base = AppConfig.pushRelayURL else { return }
+        Task {
+            guard let token = try? await Auth.auth().currentUser?.getIDToken() else { return }
+            var req = URLRequest(url: base.appendingPathComponent("notify"))
+            req.httpMethod = "POST"
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["kind": kind, "id": id])
+            req.timeoutInterval = 10
+            if let (_, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode != 200 {
+                dlog("push relay refused or failed for \(kind)")
+            }
+        }
+    }
 }
 #endif

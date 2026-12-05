@@ -1,0 +1,8 @@
+name = "offlimits-relay"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "offlimits-ed459"
+
+# Secret (never in this file, never in Git):  npx wrangler secret put FCM_SERVICE_ACCOUNT
