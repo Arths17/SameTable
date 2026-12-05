@@ -96,8 +96,8 @@ nonisolated struct Block: Identifiable, Codable, Hashable, Sendable {
     var status: BlockStatus
     var endedAt: Date? = nil
     var endReason: EndReason? = nil
-    /// Set when the partner approved "unblock me for N minutes". The block resumes afterwards.
-    var pausedUntil: Date? = nil
+    /// Set when the locker approved "unlock me for N minutes". The lock resumes afterwards.
+    var pausedUntil: Date? = nil   // = pausedAt (server time) + pauseMinutes
 
     /// Still running its course (it may be paused right now).
     func isRunning(at now: Date) -> Bool { status == .active && now < expiresAt }

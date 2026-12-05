@@ -1,4 +1,4 @@
-#if canImport(FirebaseCore) && canImport(FirebaseAuth) && canImport(FirebaseFirestore) && canImport(FirebaseFunctions)
+#if canImport(FirebaseCore) && canImport(FirebaseAuth) && canImport(FirebaseFirestore)
 import Foundation
 import FirebaseCore
 import FirebaseAuth

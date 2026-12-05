@@ -86,36 +86,283 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.uid == uid();
     }
 
-    // Friend requests, friendship, mute and partnership flags. Readable by the two members only.
+    // ---------- helpers for the rest ----------
+    function docs() { return /databases/$(database)/documents; }
+    function pairId(a, b) { return a < b ? a + '_' + b : b + '_' + a; }
+    function isFriends(a, b) {
+      return exists(/databases/$(database)/documents/friendships/$(pairId(a, b)))
+        && get(/databases/$(database)/documents/friendships/$(pairId(a, b))).data.status == 'accepted';
+    }
+    function isLiveLock(l) { return l.startedAt + duration.value(l.lockMinutes, 'm') > request.time; }
+
+    // ---------- friends ----------
+    // Doc id is the two uids, sorted, joined with "_". Either person can read it, nobody else.
     match /friendships/{pair} {
-      allow read: if signedIn() && request.auth.uid in resource.data.members;
-      allow write: if false;
+      allow read: if signedIn() && uid() in resource.data.members;
+      // I ask. The other person must exist. Nobody can create a friendship that is already accepted.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['members', 'status', 'requestedBy', 'createdAt'])
+        && request.resource.data.members.size() == 2
+        && request.resource.data.members[0] < request.resource.data.members[1]
+        && pair == request.resource.data.members[0] + '_' + request.resource.data.members[1]
+        && uid() in request.resource.data.members
+        && request.resource.data.requestedBy == uid()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/profiles/$(request.resource.data.members[0] == uid() ? request.resource.data.members[1] : request.resource.data.members[0]));
+      // Only the person who was asked can accept, and accepting changes nothing else.
+      allow update: if signedIn() && uid() in resource.data.members && uid() != resource.data.requestedBy
+        && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status == 'accepted';
+      // Either person can decline, cancel or remove.
+      allow delete: if signedIn() && uid() in resource.data.members;
     }
 
-    // Groups. Members and people who were invited can read; nobody writes from the client.
-    match /groups/{id} {
-      allow read: if signedIn() && request.auth.uid in resource.data.involved;
-      allow write: if false;
+    // "blockee allows blocker to lock them." One doc per direction. ONLY the blockee can write it, and only for a friend.
+    // Apps are never stored here: the picks stay on the blockee's phone.
+    match /permissions/{id} {
+      allow read: if signedIn() && uid() in resource.data.members;
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['blockee', 'blocker', 'members', 'createdAt'])
+        && request.resource.data.blockee == uid()
+        && request.resource.data.blocker is string && request.resource.data.blocker != uid()
+        && id == uid() + '_' + request.resource.data.blocker
+        && request.resource.data.members == [request.resource.data.blockee, request.resource.data.blocker]
+        && request.resource.data.createdAt == request.time
+        && isFriends(uid(), request.resource.data.blocker);
+      allow delete: if signedIn() && resource.data.blockee == uid();
+    }
+
+    // ---------- groups ----------
+    match /groups/{g} {
+      allow read: if signedIn() && (uid() in resource.data.members || uid() in resource.data.invited);
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['name', 'createdBy', 'members', 'invited', 'createdAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 30
+        && request.resource.data.createdBy == uid()
+        && request.resource.data.members == [uid()]
+        && request.resource.data.invited.size() <= 11
+        && !(uid() in request.resource.data.invited)
+        && request.resource.data.createdAt == request.time;
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members', 'invited'])
+        && (
+          // accept an invite
+          (uid() in resource.data.invited && resource.data.members.size() < 12
+            && request.resource.data.members == resource.data.members.concat([uid()])
+            && request.resource.data.invited == resource.data.invited.removeAll([uid()]))
+          // decline an invite
+          || (uid() in resource.data.invited
+            && request.resource.data.members == resource.data.members
+            && request.resource.data.invited == resource.data.invited.removeAll([uid()]))
+          // leave
+          || (uid() in resource.data.members
+            && request.resource.data.members == resource.data.members.removeAll([uid()])
+            && request.resource.data.invited == resource.data.invited)
+        );
+      // The last person out removes the group.
+      allow delete: if signedIn() && resource.data.members == [uid()];
+    }
+
+    // "blockee allows blocker to lock them, inside this group." Both must be members. Only the blockee writes it.
+    match /groupPermissions/{id} {
+      allow read: if signedIn() && uid() in resource.data.members;
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['groupId', 'blockee', 'blocker', 'members', 'createdAt'])
+        && request.resource.data.blockee == uid()
+        && request.resource.data.blocker is string && request.resource.data.blocker != uid()
+        && request.resource.data.groupId is string
+        && id == request.resource.data.groupId + '__' + uid() + '__' + request.resource.data.blocker
+        && request.resource.data.members == [uid(), request.resource.data.blocker]
+        && request.resource.data.createdAt == request.time
+        && uid() in get(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.members
+        && request.resource.data.blocker in get(/databases/$(database)/documents/groups/$(request.resource.data.groupId)).data.members;
+      allow delete: if signedIn() && resource.data.blockee == uid();
+    }
+
+    // ---------- locks ----------
+    // activeBlocks/{blockee} exists while someone has a lock on that person: that is how "one lock at a time" is enforced.
+    // A new lock can replace it only if the old one has run out. It is created in the same batch as the block.
+    match /activeBlocks/{to} {
+      allow read: if signedIn() && (uid() == to || uid() == resource.data.fromId);
+      allow create: if validLock(to);
+      allow update: if validLock(to) && !isLiveLock(resource.data) && request.resource.data.blockId != resource.data.blockId;
+      // Either side can clear it, but only together with ending the block.
+      allow delete: if signedIn() && (uid() == to || uid() == resource.data.fromId)
+        && getAfter(/databases/$(database)/documents/blocks/$(resource.data.blockId)).data.status == 'ended';
+    }
+    function validLock(to) {
+      let l = request.resource.data;
+      let b = getAfter(/databases/$(database)/documents/blocks/$(l.blockId)).data;
+      return signedIn()
+        && l.keys().hasOnly(['blockId', 'fromId', 'startedAt', 'lockMinutes'])
+        && l.fromId == uid() && l.startedAt == request.time
+        && existsAfter(/databases/$(database)/documents/blocks/$(l.blockId))
+        && b.toId == to && b.fromId == uid() && b.lockMinutes == l.lockMinutes && b.startedAt == request.time;
     }
 
     match /blocks/{id} {
-      allow read: if signedIn() && request.auth.uid in resource.data.members;
-      allow write: if false;
+      allow read: if signedIn() && uid() in resource.data.members;
+      allow create: if validNewBlock(id);
+      allow update: if validBlockUpdate(id);
+      // History can be cleared, once it's over, by either person.
+      allow delete: if signedIn() && uid() in resource.data.members && resource.data.status == 'ended';
     }
 
+    // Who may lock whom: the target must have said yes (directly or in the group), the two must be friends or in the group,
+    // and the target's own "let others lock me" switch must be on.
+    function permitted(b) {
+      return b.get('groupId', null) == null
+        ? (isFriends(b.fromId, b.toId)
+            && exists(/databases/$(database)/documents/permissions/$(b.toId + '_' + b.fromId)))
+        : (b.groupId is string
+            && b.fromId in get(/databases/$(database)/documents/groups/$(b.groupId)).data.members
+            && b.toId in get(/databases/$(database)/documents/groups/$(b.groupId)).data.members
+            && exists(/databases/$(database)/documents/groupPermissions/$(b.groupId + '__' + b.toId + '__' + b.fromId)));
+    }
+    // 15, 30 or 60 minutes. "Until I unlock it" is stored as 720 minutes (12 hours) and nothing else is allowed to be 720.
+    function validLength(b) {
+      return (b.untilUnlocked == false && b.lockMinutes in [15, 30, 60])
+        || (b.untilUnlocked == true && b.lockMinutes == 720);
+    }
+    function validNewBlock(id) {
+      let b = request.resource.data;
+      return signedIn()
+        && b.keys().hasOnly(['members', 'fromId', 'toId', 'groupId', 'untilUnlocked', 'lockMinutes', 'startedAt', 'message', 'status'])
+        && b.keys().hasAll(['members', 'fromId', 'toId', 'untilUnlocked', 'lockMinutes', 'startedAt', 'status'])
+        && b.fromId == uid() && b.toId is string && b.toId != b.fromId
+        && b.members == [b.fromId, b.toId]
+        && b.status == 'active'
+        && b.startedAt == request.time
+        && b.untilUnlocked is bool && b.lockMinutes is int
+        && validLength(b)
+        && (b.get('message', null) == null || (b.message is string && b.message.size() <= 80))
+        && permitted(b)
+        && get(/databases/$(database)/documents/users/$(b.toId)).data.blockingEnabled == true
+        && getAfter(/databases/$(database)/documents/activeBlocks/$(b.toId)).data.blockId == id;
+    }
+
+    function endsNow(b) { return b.status == 'ended' && b.endedAt == request.time; }
+    function lockGone(to) { return !existsAfter(/databases/$(database)/documents/activeBlocks/$(to)); }
+    function requestAfter(id) { return getAfter(/databases/$(database)/documents/unblockRequests/$(id)).data; }
+
+    function validBlockUpdate(id) {
+      let old = resource.data;
+      let nw = request.resource.data;
+      let changed = nw.diff(old).affectedKeys();
+      return signedIn() && old.status == 'active' && (
+        // The person who locked: unlock any time.
+        (uid() == old.fromId && changed.hasOnly(['status', 'endedAt', 'endReason']) && endsNow(nw)
+          && nw.endReason == 'unlockedBySender' && lockGone(old.toId))
+        // ...or approve "unlock me for good". The request must be pending now and approved in this batch.
+        || (uid() == old.fromId && changed.hasOnly(['status', 'endedAt', 'endReason']) && endsNow(nw)
+          && nw.endReason == 'requestApproved' && lockGone(old.toId)
+          && get(/databases/$(database)/documents/unblockRequests/$(id)).data.status == 'pending'
+          && requestAfter(id).status == 'approved' && requestAfter(id).ask.kind == 'indefinitely')
+        // ...or approve "unlock me for N minutes": the lock pauses for exactly that long (server time + minutes), then comes back.
+        || (uid() == old.fromId && changed.hasOnly(['pausedAt', 'pauseMinutes'])
+          && get(/databases/$(database)/documents/unblockRequests/$(id)).data.status == 'pending'
+          && requestAfter(id).status == 'approved' && requestAfter(id).ask.kind == 'minutes'
+          && nw.pausedAt == request.time && nw.pauseMinutes == requestAfter(id).ask.minutes)
+        // The locked person: emergency unblock. Counts against their 2 a day and tells whoever locked them.
+        || (uid() == old.toId && changed.hasOnly(['status', 'endedAt', 'endReason']) && endsNow(nw)
+          && nw.endReason == 'emergency' && lockGone(uid())
+          && emergencyBumped()
+          && existsAfter(/databases/$(database)/documents/activity/$(id + '_emergencyUnblock')))
+        // ...or turn blocking off (always allowed). Their switch goes off in the same batch, and the locker is told.
+        || (uid() == old.toId && changed.hasOnly(['status', 'endedAt', 'endReason']) && endsNow(nw)
+          && nw.endReason == 'turnedOff' && lockGone(uid())
+          && getAfter(/databases/$(database)/documents/users/$(uid())).data.blockingEnabled == false
+          && existsAfter(/databases/$(database)/documents/activity/$(id + '_blockingTurnedOff')))
+        // ...or take permission back, which ends the lock at once.
+        || (uid() == old.toId && changed.hasOnly(['status', 'endedAt', 'endReason']) && endsNow(nw)
+          && nw.endReason == 'withdrawn' && lockGone(uid())
+          && existsAfter(/databases/$(database)/documents/activity/$(id + '_withdrew'))
+          && (old.get('groupId', null) == null
+              ? !existsAfter(/databases/$(database)/documents/permissions/$(old.toId + '_' + old.fromId))
+              : !existsAfter(/databases/$(database)/documents/groupPermissions/$(old.groupId + '__' + old.toId + '__' + old.fromId))))
+      );
+    }
+
+    function emergencyBumped() {
+      let before = get(/databases/$(database)/documents/users/$(uid())).data.emergency;
+      let after = getAfter(/databases/$(database)/documents/users/$(uid())).data.emergency;
+      return after.day == today() && after.count <= 2
+        && after.count == (before.day == today() ? before.count + 1 : 1);
+    }
+
+    // ---------- asking to be unlocked ----------
+    // One request per block (the doc id is the block id). Only the locked person asks, only the locker answers.
     match /unblockRequests/{id} {
-      allow read: if signedIn() && request.auth.uid in resource.data.members;
-      allow write: if false;
+      allow read: if signedIn() && uid() in resource.data.members;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['blockId', 'fromId', 'toId', 'members', 'ask', 'status', 'createdAt'])
+        && request.resource.data.blockId == id
+        && request.resource.data.fromId == uid()
+        && request.resource.data.toId == get(/databases/$(database)/documents/blocks/$(id)).data.fromId
+        && get(/databases/$(database)/documents/blocks/$(id)).data.toId == uid()
+        && get(/databases/$(database)/documents/blocks/$(id)).data.status == 'active'
+        && request.resource.data.members == [uid(), request.resource.data.toId]
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && validAsk(request.resource.data.ask);
+      allow update: if signedIn() && (
+        // The locker answers once, and changes nothing but the answer.
+        (uid() == resource.data.toId && resource.data.status == 'pending'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['approved', 'declined'])
+        // The locked person can ask again after a "not now".
+        || (uid() == resource.data.fromId && resource.data.status == 'declined'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ask', 'status', 'createdAt'])
+          && request.resource.data.status == 'pending' && request.resource.data.createdAt == request.time
+          && validAsk(request.resource.data.ask)));
+      allow delete: if signedIn() && uid() in resource.data.members;
+    }
+    function validAsk(a) {
+      return (a.keys().hasOnly(['kind']) && a.kind == 'indefinitely')
+        || (a.keys().hasOnly(['kind', 'minutes']) && a.kind == 'minutes' && a.minutes in [15, 30, 60]);
     }
 
-    // Partner activity (emergency unblock, blocking turned off ...). Read by the one it is meant for.
+    // ---------- telling the person who locked you ----------
+    // Emergency unblock, blocking turned off, permission taken back, Screen Time switched off.
+    // You can only write one for someone you allowed to lock you, and only as yourself. Only they can read it.
     match /activity/{id} {
-      allow read: if signedIn() && request.auth.uid == resource.data.toId;
-      allow write: if false;
+      allow read: if signedIn() && uid() == resource.data.toId;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['kind', 'actorId', 'toId', 'groupId', 'at'])
+        && request.resource.data.keys().hasAll(['kind', 'actorId', 'toId', 'at'])
+        && request.resource.data.kind in ['emergencyUnblock', 'blockingTurnedOff', 'blockingTurnedOn', 'screenTimeRevoked', 'withdrew']
+        && request.resource.data.actorId == uid()
+        && request.resource.data.at == request.time
+        && (request.resource.data.get('groupId', null) == null
+            ? (exists(/databases/$(database)/documents/permissions/$(uid() + '_' + request.resource.data.toId))
+               || request.resource.data.kind == 'withdrew')
+            : exists(/databases/$(database)/documents/groupPermissions/$(request.resource.data.groupId + '__' + uid() + '__' + request.resource.data.toId)));
+      allow delete: if signedIn() && uid() == resource.data.toId;
     }
 
-    // Reports go to moderators only (read in the console).
-    match /reports/{id} { allow read, write: if false; }
+    // ---------- push tokens (read by friends, so the push relay can find a phone; see docs/instant-block.md) ----------
+    match /pushTokens/{u} {
+      allow read: if signedIn() && (uid() == u || exists(/databases/$(database)/documents/friendships/$(pairId(uid(), u))));
+      allow create, update: if signedIn() && uid() == u
+        && request.resource.data.keys().hasOnly(['token', 'at'])
+        && request.resource.data.token is string && request.resource.data.token.size() < 400
+        && request.resource.data.at == request.time;
+      allow delete: if signedIn() && uid() == u;
+    }
+
+    // Reports go to moderators only (read them in the Firebase console).
+    match /reports/{id} {
+      allow read: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['reporter', 'reported', 'reason', 'at'])
+        && request.resource.data.reporter == uid()
+        && request.resource.data.reported is string
+        && request.resource.data.reason is string && request.resource.data.reason.size() <= 100
+        && request.resource.data.at == request.time;
+      allow update, delete: if false;
+    }
 
     match /{document=**} { allow read, write: if false; }
   }

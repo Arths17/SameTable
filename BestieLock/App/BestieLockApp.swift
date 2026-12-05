@@ -29,7 +29,7 @@ struct BestieLockApp: App {
     }
 
     private static func makeBackend() -> BackendService {
-        #if canImport(FirebaseCore) && canImport(FirebaseAuth) && canImport(FirebaseFirestore) && canImport(FirebaseFunctions)
+        #if canImport(FirebaseCore) && canImport(FirebaseAuth) && canImport(FirebaseFirestore)
         // FirebaseApp.configure() runs in AppDelegate, which is created before this scene, but be safe:
         if FirebaseApp.app() == nil { FirebaseApp.configure() }
         let backend = FirebaseBackend()
