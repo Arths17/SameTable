@@ -32,7 +32,7 @@ struct GroupsView: View {
                     NavigationLink(value: g.id) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(g.name).font(Theme.body.weight(.semibold))
-                            Text("\(g.members.count) people · \(g.iAllow.count) can lock you")
+                            Text("\(g.members.count == 1 ? "1 person" : "\(g.members.count) people") · \(g.iAllow.count) can lock you")
                                 .font(.footnote).foregroundStyle(Theme.slate)
                         }
                         .accessibilityElement(children: .combine)
@@ -83,6 +83,7 @@ struct CreateGroupSheet: View {
             .navigationTitle("New group")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Cancel") { dismiss() } }
+            .withErrorBanner()
         }
     }
 }

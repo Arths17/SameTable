@@ -25,13 +25,15 @@ struct FriendsView: View {
                                 Text(f.profile.displayName).font(Theme.body.weight(.semibold))
                                 Text("@\(f.profile.username)").font(.footnote).foregroundStyle(Theme.slate)
                             }
+                            .accessibilityElement(children: .combine)
                             Spacer()
                             Button("Decline") { model.run { try await model.backend.respondToFriendRequest(from: f.id, accept: false) } }
                                 .buttonStyle(.borderless).foregroundStyle(Theme.slate)
+                                .accessibilityLabel("Decline \(f.profile.displayName)")
                             Button("Accept") { model.run { try await model.backend.respondToFriendRequest(from: f.id, accept: true) } }
                                 .buttonStyle(.borderless).fontWeight(.semibold)
+                                .accessibilityLabel("Accept \(f.profile.displayName)")
                         }
-                        .accessibilityElement(children: .combine)
                     }
                 } header: { Label2("Wants to be friends") }
             }
@@ -130,7 +132,7 @@ struct UnlockAskRow: View {
             HStack {
                 Button("Not now") { model.run { try await model.backend.respondToUnblockRequest(request.id, approve: false) } }
                     .buttonStyle(QuietButtonStyle())
-                Button("Unlock") { model.run { try await model.backend.respondToUnblockRequest(request.id, approve: true) } }
+                Button(request.ask == .indefinitely ? "Unlock" : "Give break") { model.run { try await model.backend.respondToUnblockRequest(request.id, approve: true) } }
                     .buttonStyle(PrimaryButtonStyle())
             }
         }
@@ -166,6 +168,7 @@ struct AddFriendSheet: View {
             .navigationTitle("Add a friend")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
+            .withErrorBanner()
         }
     }
 }

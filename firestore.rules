@@ -99,7 +99,9 @@ service cloud.firestore {
     // ---------- friends ----------
     // Doc id is the two uids, sorted, joined with "_". Either person can read it, nobody else.
     match /friendships/{pair} {
-      allow read: if signedIn() && uid() in resource.data.members;
+      // Looking up a friendship that doesn't exist yet is allowed when my own uid is in the id (the app checks before asking).
+      allow get: if signedIn() && ((resource == null && uid() in pair.split('_')) || (resource != null && uid() in resource.data.members));
+      allow list: if signedIn() && uid() in resource.data.members;
       // I ask. The other person must exist. Nobody can create a friendship that is already accepted.
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['members', 'status', 'requestedBy', 'createdAt'])

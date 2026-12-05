@@ -43,6 +43,11 @@ struct FinishingAccountView: View {
     }
 }
 
+extension View {
+    /// Sheets sit above the app's own banner, so each one shows errors itself.
+    func withErrorBanner() -> some View { overlay(alignment: .top) { ErrorBanner() } }
+}
+
 struct ErrorBanner: View {
     @Environment(AppModel.self) private var model
     var body: some View {

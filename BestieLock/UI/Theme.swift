@@ -41,8 +41,10 @@ struct Label2: View {
 
 struct PrimaryButtonStyle: ButtonStyle {
     var tint: Color = Theme.latch
+    @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .opacity(isEnabled ? 1 : 0.4)
             .font(.body.weight(.semibold))
             .foregroundStyle(tint == Theme.latch ? Theme.onLatch : Theme.paper)
             .frame(maxWidth: .infinity, minHeight: 50)

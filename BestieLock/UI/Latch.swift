@@ -4,6 +4,7 @@ import SwiftUI
 struct LatchView: View {
     var progress: CGFloat
     var height: CGFloat = 30
+    var bolt: Color = Theme.latch
 
     var body: some View {
         GeometryReader { geo in
@@ -13,7 +14,7 @@ struct LatchView: View {
                 Capsule().fill(Theme.ink.opacity(0.10))
                 Capsule().stroke(Theme.ink, lineWidth: 2)
                 Capsule()
-                    .fill(Theme.latch)
+                    .fill(bolt)
                     .frame(width: boltW, height: height - 8)
                     .overlay(Capsule().stroke(Theme.ink, lineWidth: 2))
                     .shadow(color: Theme.ink, radius: 0, x: 2, y: 2)

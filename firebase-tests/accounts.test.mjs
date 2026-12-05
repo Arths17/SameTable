@@ -6,7 +6,7 @@ import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp,
 let env;
 before(async () => {
   env = await initializeTestEnvironment({
-    projectId: "demo-offlimits",
+    projectId: "demo-offlimits-rulestest",
     firestore: { rules: readFileSync("../firestore.rules", "utf8"), host: "127.0.0.1", port: 8180 },
   });
 });

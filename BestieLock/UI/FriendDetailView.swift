@@ -24,7 +24,7 @@ struct FriendDetailView: View {
                 Section { lockSection(f) } header: { Label2("Lock \(f.profile.displayName)") }
 
                 Section { permissionSection(f) } header: { Label2("Lock you") } footer: {
-                    Text("You pick the apps. They stay on your phone. They can lock you right away, with no asking. You can ask them to unlock, or take it back any time.")
+                    Text("You pick the apps. They stay on your phone. They can lock you right away, with no asking, for any length of time or with no end. You can ask for a break or a full unlock, or take it back any time.")
                 }
 
                 Section {
@@ -188,6 +188,7 @@ struct SendLockSheet: View {
             .navigationTitle("Lock \(target.displayName)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Cancel") { dismiss() } }
+            .withErrorBanner()
         }
         .presentationDetents([.large])
     }
@@ -239,6 +240,7 @@ struct PermissionSetupView: View {
             .navigationTitle("Let \(f.profile.displayName) lock you")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Cancel") { dismiss() } }
+            .withErrorBanner()
             .onAppear {
                 count = model.blocking.selectionCount(for: scope)
                 consent = f.canLockMe

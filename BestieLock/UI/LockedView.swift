@@ -38,8 +38,7 @@ struct LockedView: View {
         let sender = model.name(of: b.fromId)
         let paused = b.isPaused(at: model.now)
         Spacer()
-        LatchView(progress: thrown ? 1 : 0, height: 44)
-            .colorMultiply(.white)
+        LatchView(progress: thrown ? 1 : 0, height: 44, bolt: Theme.onLatch)
             .frame(maxWidth: 260)
         Text(paused ? "\(sender) gave you a break" : "\(sender) locked you")
             .font(Theme.displayBig).foregroundStyle(Theme.onLatch)
@@ -169,6 +168,7 @@ struct BreakRequestSheet: View {
             .navigationTitle("Ask for a break")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Cancel") { dismiss() } }
+            .withErrorBanner()
         }
     }
 }

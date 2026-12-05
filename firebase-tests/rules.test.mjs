@@ -6,7 +6,7 @@ import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp,
 let env;
 before(async () => {
   env = await initializeTestEnvironment({
-    projectId: "demo-offlimits",
+    projectId: "demo-offlimits-rulestest",
     firestore: { rules: readFileSync("../firestore.rules", "utf8"), host: "127.0.0.1", port: 8180 },
   });
 });
@@ -63,6 +63,11 @@ test("friend request: can't fake it", async () => {
   await assertFails(f(as("carol"), { members: ["carol", "bob"], status: "pending", requestedBy: "carol" }));             // unsorted
   await assertFails(f(as("carol"), { members: ["bob", "carol"], status: "pending", requestedBy: "carol" }, "wrong_id")); // wrong id
   await assertFails(f(as("carol"), { members: ["carol", "ghost"], status: "pending", requestedBy: "carol" }, pair("carol", "ghost"))); // no such user
+});
+test("friendship lookup before asking: a missing doc can be read only under my own id", async () => {
+  await assertSucceeds(getDoc(doc(as("carol"), "friendships", pair("carol", "bob"))));    // not there yet, my id is in it
+  await assertFails(getDoc(doc(as("carol"), "friendships", pair("alice", "bob"))));       // someone else's pair (exists)
+  await assertFails(getDoc(doc(as("carol"), "friendships", pair("alice", "dave2"))));     // someone else's pair (doesn't exist)
 });
 test("friendships: only members read; either can delete; strangers can't", async () => {
   await assertSucceeds(getDoc(doc(as("bob"), "friendships", pair("alice", "bob"))));
