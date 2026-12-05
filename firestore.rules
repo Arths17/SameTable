@@ -1,0 +1,57 @@
+rules_version = '2';
+
+// Every write goes through Cloud Functions (Admin SDK bypasses these rules).
+// Clients can only read, and only their own stuff. That is the whole security model.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+
+    // Private account data: me only. Includes invite code, blocking switch, emergency counter, active block.
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+
+      // Push tokens. Written by the function `registerDevice`, never read by clients.
+      match /devices/{token} { allow read, write: if false; }
+    }
+
+    // Public name card. One doc at a time (get), no listing, so people can't scrape users.
+    match /profiles/{uid} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow write: if false;
+    }
+
+    // username and invite-code lookup is done inside functions, not by clients.
+    match /usernames/{name} { allow read, write: if false; }
+    match /inviteCodes/{code} { allow read, write: if false; }
+
+    // Friend requests, friendship, mute and partnership flags. Readable by the two members only.
+    match /friendships/{pair} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      allow write: if false;
+    }
+
+    match /blocks/{id} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      allow write: if false;
+    }
+
+    match /unblockRequests/{id} {
+      allow read: if signedIn() && request.auth.uid in resource.data.members;
+      allow write: if false;
+    }
+
+    // Partner activity (emergency unblock, blocking turned off ...). Read by the one it is meant for.
+    match /activity/{id} {
+      allow read: if signedIn() && request.auth.uid == resource.data.toId;
+      allow write: if false;
+    }
+
+    // Reports go to moderators only (read in the console).
+    match /reports/{id} { allow read, write: if false; }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}
