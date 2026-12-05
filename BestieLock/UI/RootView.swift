@@ -54,5 +54,6 @@ struct MainTabs: View {
             NavigationStack { SettingsView() }
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
+        .task { AppDelegate.requestPushPermission() }
     }
 }

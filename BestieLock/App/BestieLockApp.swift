@@ -1,7 +1,11 @@
 import SwiftUI
+#if canImport(FirebaseCore)
+import FirebaseCore
+#endif
 
 @main
 struct BestieLockApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
 
@@ -25,7 +29,15 @@ struct BestieLockApp: App {
     }
 
     private static func makeBackend() -> BackendService {
-        MockBackend()
+        #if canImport(FirebaseCore) && canImport(FirebaseAuth) && canImport(FirebaseFirestore) && canImport(FirebaseFunctions)
+        // FirebaseApp.configure() runs in AppDelegate, which is created before this scene, but be safe:
+        if FirebaseApp.app() == nil { FirebaseApp.configure() }
+        let backend = FirebaseBackend()
+        AppDelegate.onPushToken = { [weak backend] in backend?.registerDevice(token: $0) }
+        return backend
+        #else
+        return MockBackend()
+        #endif
     }
 
     private static func makeBlocking() -> BlockingService {
