@@ -201,6 +201,7 @@ struct PermissionSetupView: View {
     let friendId: String
     @State private var consent = false
     @State private var count = 0
+    @State private var startedUp = false
 
     var body: some View {
         if let f = model.friend(friendId) {
@@ -243,7 +244,8 @@ struct PermissionSetupView: View {
             .withErrorBanner()
             .onAppear {
                 count = model.blocking.selectionCount(for: scope)
-                consent = f.canLockMe
+                // Only the first time: coming back from the app picker must not undo the switch.
+                if !startedUp { consent = f.canLockMe; startedUp = true }
             }
         }
     }

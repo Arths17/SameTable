@@ -8,20 +8,18 @@ I don't edit your Xcode project file. Everything here is what only you can do. N
 - Email/password sign-in is on. Both iOS apps are registered (`com.atharvranjan.offlimits` is the one in use).
 - `BestieLock/GoogleService-Info.plist` is the one for `com.atharvranjan.offlimits` (git-ignored).
 - Firestore database exists (nam5). **The rules currently live are an older, accounts-only version. The new rules are NOT deployed yet** (part 2).
-- Your Xcode target **does not link the Firebase products yet**, so on your iPhone the app runs on a built-in fake ("mock") backend: sign-up looks fine but nothing is saved anywhere. Part 1 fixes that.
+- The Xcode target now **links the Firebase products** (FirebaseCore, Auth, Firestore, Messaging), has the `-ObjC` linker flag and the display name *Offlimits* (I edited the project file with your OK). Checked: the built app contains the Firebase backend and bundles `GoogleService-Info.plist`.
+- Firestore rules and indexes in `firestore.rules` / `firestore.indexes.json` **are deployed** to `offlimits-ed459` (after all 68 emulator tests passed). New indexes take a few minutes to build.
 
-## Part 1. Xcode (do this first)
-1. Select the **BestieLock** project > target **BestieLock** > General > *Frameworks, Libraries, and Embedded Content* > **+** > pick, from the Firebase package you already added: `FirebaseCore`, `FirebaseAuth`, `FirebaseFirestore`, `FirebaseMessaging`. (Not FirebaseFunctions; we don't use it.)
-2. Build Settings > search *Other Linker Flags* > add `-ObjC` (Debug and Release). Without it Firebase can crash at launch.
-3. Target > General > *Display Name*: `Offlimits`.
-4. Target > Info > URL Types > +: identifier `com.atharvranjan.offlimits`, URL scheme `offlimits`.
-5. Build and run. **Check that it worked:** on the sign-in screen make an account, then open the Firebase console > Authentication. The user must appear there. If it doesn't, the products aren't linked.
-6. Capabilities on the app target (you have Family Controls Development already): add **Push Notifications**, Background Modes > *Remote notifications*, and **App Groups** `group.com.atharvranjan.offlimits`.
+## Part 1. Xcode
+Already done for you: linking Firebase, `-ObjC`, display name. **Check on your iPhone:** make an account, then open Firebase console > Authentication. The user must appear there.
+1. Target > Info > URL Types > +: identifier `com.atharvranjan.offlimits`, URL scheme `offlimits` (only needed for invite links).
+2. Capabilities on the app target (you have Family Controls Development already): add **Push Notifications**, Background Modes > *Remote notifications*, and **App Groups** `group.com.atharvranjan.offlimits`.
 7. The four extension targets (see `docs/real-device-tests.md` and the file headers in `Extensions/`): File > New > Target, with the names `OfflimitsMonitor`, `OfflimitsShield`, `OfflimitsShieldAction`, `OfflimitsNotification`, replace each template's Swift file with the one in `Extensions/<name>/`, add **Family Controls** and **App Groups** to each, and in the File Inspector tick each extension under Target Membership for `BestieLock/Shared/SharedModels.swift` and `BestieLock/Shared/ShieldController.swift`.
 8. In `BestieLock/App/AppConfig.swift`, set `useRealBlocking = true` when you are ready to test real Screen Time blocking on a phone.
 
-## Part 2. Firestore rules (needs your OK; free)
-The app now writes straight to Firestore, protected only by `firestore.rules`. They are tested (`firebase-tests/`, 68 tests, `npm test` in that folder) and compile. To put them live, tell me "deploy the rules" and I run `firebase deploy --only firestore:rules,firestore:indexes --project offlimits-ed459`. Until then sign-up and everything after it fails with a clear "permission denied" message on a real build.
+## Part 2. Firestore rules
+The app writes straight to Firestore, protected only by `firestore.rules`. They are tested (`firebase-tests/`, 68 tests, `npm test` in that folder) and **deployed**. After any change to the rules: run the tests, then `firebase deploy --only firestore:rules,firestore:indexes --project offlimits-ed459`.
 
 ## Part 3. Instant locks while the other app is closed (optional, free, not proven)
 Follow `docs/instant-block.md`, "What you have to set up". It needs an APNs key from your Apple account, a narrow Google service account, and a free Cloudflare account. It never needs a card. Do not paste any key in chat; the steps keep them out of the app and Git. Without it the app still works: a lock appears when the other person opens Offlimits.
