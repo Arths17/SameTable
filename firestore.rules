@@ -1,31 +1,90 @@
 rules_version = '2';
 
-// Every write goes through Cloud Functions (Admin SDK bypasses these rules).
-// Clients can only read, and only their own stuff. That is the whole security model.
+// No Cloud Functions (Spark plan): the app writes straight to Firestore and THESE RULES are the whole security model.
 service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() { return request.auth != null; }
 
-    // Private account data: me only. Includes invite code, blocking switch, emergency counter, active block.
-    match /users/{uid} {
-      allow read: if signedIn() && request.auth.uid == uid;
-      allow write: if false;
+    function uid() { return request.auth.uid; }
+    function validUsername(n) { return n is string && n.matches('^[a-z0-9_.]{3,20}$'); }
+    function validCode(c) { return c is string && c.matches('^OFF-[A-HJ-NP-Z2-9]{4}$'); }
+    // Whole UTC days since 1970. Emergency counters reset at UTC midnight (rules can't know a user's time zone).
+    function today() { return math.floor(request.time.toMillis() / 86400000); }
 
-      // Push tokens. Written by the function `registerDevice`, never read by clients.
-      match /devices/{token} { allow read, write: if false; }
+    // The emergency counter may stay the same, or go up by exactly one (max 2 a day), or restart at 1 on a new day.
+    function emergencyOk(before, after) {
+      return after == before
+        || (after.keys().hasOnly(['day', 'count']) && after.day == today() && after.count <= 2
+            && after.count == (before.day == today() ? before.count + 1 : 1));
     }
 
-    // Public name card. One doc at a time (get), no listing, so people can't scrape users.
-    match /profiles/{uid} {
+    // Private account data: me only. Invite code, blocking switch, emergency counter, time zone.
+    match /users/{u} {
+      allow read: if signedIn() && uid() == u;
+      // Created once, together with the profile and the invite code (one batch).
+      allow create: if signedIn() && uid() == u
+        && request.resource.data.keys().hasOnly(['inviteCode', 'timeZone', 'blockingEnabled', 'emergency', 'createdAt'])
+        && request.resource.data.keys().hasAll(['inviteCode', 'timeZone', 'blockingEnabled', 'emergency', 'createdAt'])
+        && validCode(request.resource.data.inviteCode)
+        && request.resource.data.timeZone is string && request.resource.data.timeZone.size() <= 64
+        && request.resource.data.blockingEnabled == true
+        && request.resource.data.emergency == {'day': 0, 'count': 0}
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/inviteCodes/$(request.resource.data.inviteCode)).data.uid == u
+        && existsAfter(/databases/$(database)/documents/profiles/$(u));
+      allow update: if signedIn() && uid() == u
+        && request.resource.data.keys().hasOnly(['inviteCode', 'timeZone', 'blockingEnabled', 'emergency', 'createdAt'])
+        && request.resource.data.inviteCode == resource.data.inviteCode
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.timeZone is string && request.resource.data.timeZone.size() <= 64
+        && request.resource.data.blockingEnabled is bool
+        && emergencyOk(resource.data.emergency, request.resource.data.emergency);
+      allow delete: if signedIn() && uid() == u;
+    }
+
+    // Public name card. One doc at a time (get), no listing, so nobody can scrape users.
+    match /profiles/{u} {
       allow get: if signedIn();
       allow list: if false;
-      allow write: if false;
+      allow create: if signedIn() && uid() == u
+        && request.resource.data.keys().hasOnly(['username', 'displayName'])
+        && request.resource.data.username == ''
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1 && request.resource.data.displayName.size() <= 40;
+      // Changing username only works together with claiming it in `usernames` (same batch).
+      allow update: if signedIn() && uid() == u
+        && request.resource.data.keys().hasOnly(['username', 'displayName'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1 && request.resource.data.displayName.size() <= 40
+        && (request.resource.data.username == resource.data.username
+            || (validUsername(request.resource.data.username)
+                && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == u));
+      allow delete: if signedIn() && uid() == u;
     }
 
-    // username and invite-code lookup is done inside functions, not by clients.
-    match /usernames/{name} { allow read, write: if false; }
-    match /inviteCodes/{code} { allow read, write: if false; }
+    // Username -> uid. Get only (no listing). First come, first served: `create` fails if the name exists.
+    match /usernames/{n} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && validUsername(n)
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == uid()
+        && getAfter(/databases/$(database)/documents/profiles/$(uid())).data.username == n;
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.uid == uid();
+    }
+
+    // Invite code -> uid. Same idea. A collision just fails the batch and the app tries another code.
+    match /inviteCodes/{c} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && validCode(c)
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == uid();
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.uid == uid();
+    }
 
     // Friend requests, friendship, mute and partnership flags. Readable by the two members only.
     match /friendships/{pair} {

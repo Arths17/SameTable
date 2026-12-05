@@ -23,7 +23,9 @@ final class MockBackend: BackendService {
         push()
     }
 
-    private func push() { s.blocksLoaded = isSignedIn; onUpdate?(s) }
+    func finishProfile() async throws {}
+
+    private func push() { s.blocksLoaded = isSignedIn; s.signedIn = isSignedIn; onUpdate?(s) }
 
     // MARK: Accounts
 

@@ -10,6 +10,8 @@ protocol BackendService: AnyObject {
     func signUp(email: String, password: String, displayName: String) async throws
     func signIn(email: String, password: String) async throws
     func sendPasswordReset(email: String) async throws
+    /// Writes the profile documents for a signed-in account that doesn't have them yet. Safe to call again.
+    func finishProfile() async throws
     func claimUsername(_ raw: String) async throws
     func signOut()
     func deleteAccount() async throws

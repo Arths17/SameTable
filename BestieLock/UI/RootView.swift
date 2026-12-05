@@ -6,8 +6,10 @@ struct RootView: View {
     var body: some View {
         @Bindable var model = model
         Group {
-            if !model.signedIn {
+            if !model.isAuthed {
                 SignInView()
+            } else if !model.signedIn {
+                FinishingAccountView()
             } else if model.needsUsername {
                 UsernameView()
             } else {
@@ -17,6 +19,27 @@ struct RootView: View {
         .background(Theme.paper.ignoresSafeArea())
         .fullScreenCover(isPresented: $model.showLocked) { LockedView() }
         .overlay(alignment: .top) { ErrorBanner() }
+    }
+}
+
+/// Shown when you're signed in but the profile isn't there yet (account made halfway, or the network dropped).
+struct FinishingAccountView: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Spacer()
+            if let err = model.snapshot.setupError {
+                Text("Couldn't finish your account").font(Theme.display).foregroundStyle(Theme.ink)
+                Text(err).foregroundStyle(Theme.slate)
+                Button("Try again") { model.retrySetup() }.buttonStyle(PrimaryButtonStyle())
+            } else {
+                ProgressView()
+                Text("Finishing your account…").font(Theme.title).foregroundStyle(Theme.ink)
+            }
+            Button("Sign out") { model.signOut() }.buttonStyle(QuietButtonStyle())
+            Spacer()
+        }
+        .padding(24)
     }
 }
 

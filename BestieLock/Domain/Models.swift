@@ -163,4 +163,10 @@ nonisolated struct Snapshot: Sendable {
     var inviteCode: String = ""
     /// False until the first answer about blocks has arrived. Until then the phone must not drop a shield it can't judge.
     var blocksLoaded: Bool = false
+    /// Signed in with Firebase Auth (may still be missing a profile).
+    var signedIn: Bool = false
+    /// Signed in, but the profile documents haven't been written yet (an account made halfway).
+    var profileMissing: Bool = false
+    /// Something went wrong finishing the account or loading data. Shown with a Retry button.
+    var setupError: String?
 }

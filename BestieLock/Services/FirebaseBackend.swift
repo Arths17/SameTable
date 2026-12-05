@@ -22,24 +22,54 @@ final class FirebaseBackend: BackendService {
     private var groupDocs: [QueryDocumentSnapshot] = []
     private var uid: String? { Auth.auth().currentUser?.uid }
 
+    private var finishing = false
     var signedIn: Bool { Auth.auth().currentUser != nil }
 
     func start(onUpdate: @escaping (Snapshot) -> Void) {
         self.onUpdate = onUpdate
         authHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             self?.detach()
-            if let user { self?.attach(uid: user.uid) } else { self?.snap = Snapshot(); self?.push() }
+            if let user {
+                self?.snap = Snapshot()
+                self?.snap.signedIn = true
+                self?.attach(uid: user.uid)
+            } else { self?.snap = Snapshot(); self?.push() }
         }
     }
 
     private func push() { onUpdate?(snap) }
+
+    private func fail(_ what: String, _ error: Error) {
+        snap.setupError = "\(what): \(Self.describe(error))"
+        push()
+    }
+
+    /// Plain words for Firestore errors, including the one that means "the rules on the server are out of date".
+    static func describe(_ error: Error) -> String {
+        let ns = error as NSError
+        if ns.domain == FirestoreErrorDomain, let code = FirestoreErrorCode.Code(rawValue: ns.code) {
+            switch code {
+            case .permissionDenied: return "the server said no (permission denied). If this keeps happening, the app's Firestore rules need updating."
+            case .unavailable, .deadlineExceeded: return "no connection. Check your internet and try again."
+            case .unauthenticated: return "you're signed out. Sign in again."
+            default: break
+            }
+        }
+        return error.localizedDescription
+    }
+
+    private func autoFinish() {
+        guard !finishing else { return }
+        Task { do { try await finishProfile() } catch { fail("Couldn't finish your account", error) } }
+    }
 
     private func detach() { listeners.forEach { $0.remove() }; listeners = [] }
 
     // MARK: Listeners
 
     private func attach(uid: String) {
-        listeners.append(db.collection("users").document(uid).addSnapshotListener { [weak self] doc, _ in
+        listeners.append(db.collection("users").document(uid).addSnapshotListener { [weak self] doc, error in
+            if let error { self?.fail("Can't read your account", error); return }
             guard let self, let d = doc?.data() else { return }
             self.snap.inviteCode = d["inviteCode"] as? String ?? ""
             self.snap.blockingEnabled = d["blockingEnabled"] as? Bool ?? true
@@ -49,10 +79,22 @@ final class FirebaseBackend: BackendService {
             self.snap.emergencyUsedToday = (e?["day"] as? String) == today ? (e?["count"] as? Int ?? 0) : 0
             self.push()
         })
-        listeners.append(db.collection("profiles").document(uid).addSnapshotListener { [weak self] doc, _ in
-            guard let self, let d = doc?.data() else { return }
-            self.snap.me = UserProfile(id: uid, username: d["username"] as? String ?? "", displayName: d["displayName"] as? String ?? "")
-            self.push()
+        listeners.append(db.collection("profiles").document(uid).addSnapshotListener { [weak self] doc, error in
+            guard let self else { return }
+            if let error { self.fail("Can't read your profile", error); return }
+            guard let doc else { return }
+            if let d = doc.data() {
+                self.snap.me = UserProfile(id: uid, username: d["username"] as? String ?? "", displayName: d["displayName"] as? String ?? "")
+                self.snap.profileMissing = false
+                self.snap.setupError = nil
+                self.push()
+            } else if !doc.metadata.hasPendingWrites {
+                // Signed in but no profile: an account made halfway. Finish it ourselves.
+                self.snap.me = nil
+                self.snap.profileMissing = true
+                self.push()
+                self.autoFinish()
+            }
         })
         listeners.append(db.collection("friendships").whereField("members", arrayContains: uid).addSnapshotListener { [weak self] qs, _ in
             guard let self, let qs else { return }
@@ -198,10 +240,19 @@ final class FirebaseBackend: BackendService {
     // MARK: Accounts
 
     func signUp(email: String, password: String, displayName: String) async throws {
+        let user: User
         do {
-            try await Auth.auth().createUser(withEmail: email, password: password)
+            user = try await Auth.auth().createUser(withEmail: email, password: password).user
         } catch { throw Self.friendly(error) }
-        try await call("bootstrap", ["displayName": displayName, "timeZone": TimeZone.current.identifier])
+        // Remember the name on the Auth user, so if the profile step fails we can still finish it on the next sign-in.
+        let change = user.createProfileChangeRequest()
+        change.displayName = displayName
+        try? await change.commitChanges()
+        do {
+            try await finishProfile()
+        } catch {
+            throw BackendError.message("Your account is made, but the profile step failed: \(Self.describe(error)) You can sign in again to finish it.")
+        }
     }
 
     func signIn(email: String, password: String) async throws {
@@ -229,16 +280,61 @@ final class FirebaseBackend: BackendService {
         }
     }
 
+    func finishProfile() async throws {
+        guard let user = Auth.auth().currentUser else { throw BackendError.notSignedIn }
+        guard !finishing else { return }
+        finishing = true
+        defer { finishing = false }
+        let uid = user.uid
+        if try await db.collection("profiles").document(uid).getDocument().exists { return }   // already done
+        let name = (user.displayName?.isEmpty == false ? user.displayName : nil)
+            ?? user.email?.split(separator: "@").first.map(String.init) ?? "Friend"
+        // The invite code must be unique. A clash fails the whole batch, so just try another code.
+        var lastError: Error = BackendError.message("Couldn't pick an invite code.")
+        for _ in 0..<5 {
+            let code = Self.makeInviteCode()
+            let batch = db.batch()
+            batch.setData(["uid": uid], forDocument: db.collection("inviteCodes").document(code))
+            batch.setData(["username": "", "displayName": String(name.prefix(40))], forDocument: db.collection("profiles").document(uid))
+            batch.setData(["inviteCode": code, "timeZone": TimeZone.current.identifier, "blockingEnabled": true,
+                           "emergency": ["day": 0, "count": 0], "createdAt": FieldValue.serverTimestamp()],
+                          forDocument: db.collection("users").document(uid))
+            do { try await batch.commit(); return } catch {
+                lastError = error
+                let ns = error as NSError
+                // Only a permission error can mean "code taken". Anything else (offline, signed out) won't be fixed by retrying.
+                guard ns.domain == FirestoreErrorDomain, ns.code == FirestoreErrorCode.permissionDenied.rawValue else { throw error }
+            }
+        }
+        throw lastError
+    }
+
+    private static func makeInviteCode() -> String {
+        let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")   // no I, O, 0, 1
+        return "OFF-" + String((0..<4).map { _ in alphabet.randomElement()! })
+    }
+
     func claimUsername(_ raw: String) async throws {
-        guard BlockRules.cleanUsername(raw) != nil else { throw BackendError.invalidUsername }
-        try await call("claimUsername", ["username": raw])
+        guard let name = BlockRules.cleanUsername(raw) else { throw BackendError.invalidUsername }
+        guard let uid = Auth.auth().currentUser?.uid else { throw BackendError.notSignedIn }
+        let existing = try? await db.collection("usernames").document(name).getDocument()
+        if let existing, existing.exists, existing.data()?["uid"] as? String != uid { throw BackendError.usernameTaken }
+        let batch = db.batch()
+        batch.setData(["uid": uid], forDocument: db.collection("usernames").document(name))
+        batch.updateData(["username": name], forDocument: db.collection("profiles").document(uid))
+        if let old = snap.me?.username, !old.isEmpty, old != name { batch.deleteDocument(db.collection("usernames").document(old)) }
+        do { try await batch.commit() } catch {
+            let ns = error as NSError
+            // Lost a race for the name: the rules refuse the second claim.
+            if ns.domain == FirestoreErrorDomain, ns.code == FirestoreErrorCode.permissionDenied.rawValue { throw BackendError.usernameTaken }
+            throw error
+        }
     }
 
     func signOut() { try? Auth.auth().signOut() }
 
     func deleteAccount() async throws {
-        try await call("deleteAccount")
-        try? Auth.auth().signOut()
+        throw BackendError.notImplemented("Deleting your account")   // rewritten with the rest of the Spark rework
     }
 
     // MARK: Friends

@@ -46,8 +46,13 @@ final class AppModel {
 
     // MARK: Derived
 
-    var signedIn: Bool { backend.signedIn && snapshot.me != nil }
+    var isAuthed: Bool { snapshot.signedIn }
+    var signedIn: Bool { snapshot.signedIn && snapshot.me != nil }
     var needsUsername: Bool { signedIn && (snapshot.me?.username.isEmpty ?? true) }
+
+    func retrySetup() {
+        run { [self] in try await backend.finishProfile() }
+    }
     var me: UserProfile? { snapshot.me }
 
     var friends: [Friend] { snapshot.friends.filter { $0.state == .accepted } }
