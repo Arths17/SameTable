@@ -1,0 +1,149 @@
+import SwiftUI
+
+@Observable
+final class AppModel {
+    let backend: BackendService
+    let blocking: BlockingService
+
+    private(set) var snapshot = Snapshot()
+    private(set) var now = Date.now
+    private(set) var authorization: BlockingAuthorization
+    /// Shown as a banner. Cleared by the UI.
+    var errorText: String?
+    /// Set when a block arrives, so the locked screen can come up once.
+    var presentedBlockId: String?
+    var showLocked = false
+    /// Why shields couldn't go up (e.g. no apps chosen), shown on the locked screen.
+    private(set) var applyProblem: String?
+    private var appliedKey = ""
+    private var ticker: Task<Void, Never>?
+
+    init(backend: BackendService, blocking: BlockingService) {
+        self.backend = backend
+        self.blocking = blocking
+        self.authorization = blocking.authorization
+    }
+
+    func start() {
+        backend.start { [weak self] snap in
+            guard let self else { return }
+            self.snapshot = snap
+            self.reconcile()
+        }
+        ticker?.cancel()
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                self?.tick()
+            }
+        }
+    }
+
+    // MARK: Derived
+
+    var signedIn: Bool { backend.signedIn && snapshot.me != nil }
+    var needsUsername: Bool { signedIn && (snapshot.me?.username.isEmpty ?? true) }
+    var me: UserProfile? { snapshot.me }
+
+    var friends: [Friend] { snapshot.friends.filter { $0.state == .accepted } }
+    var incomingRequests: [Friend] { snapshot.friends.filter { $0.state == .incomingRequest } }
+    var outgoingRequests: [Friend] { snapshot.friends.filter { $0.state == .outgoingRequest } }
+
+    func friend(_ id: String) -> Friend? { snapshot.friends.first { $0.id == id } }
+    func name(of id: String) -> String { friend(id)?.profile.displayName ?? "Someone" }
+
+    /// The block that is on my phone right now (running, even if paused).
+    var blockOnMe: Block? {
+        guard let me else { return nil }
+        return snapshot.blocks.first { $0.toId == me.id && $0.isRunning(at: now) }
+    }
+    func blockFromMe(to id: String) -> Block? {
+        guard let me else { return nil }
+        return snapshot.blocks.first { $0.fromId == me.id && $0.toId == id && $0.isRunning(at: now) }
+    }
+    func pendingRequest(for blockId: String) -> UnblockRequest? {
+        snapshot.requests.first { $0.blockId == blockId && $0.status == .pending }
+    }
+    /// Requests where I'm the partner who has to answer.
+    var requestsForMe: [UnblockRequest] {
+        guard let me else { return [] }
+        return snapshot.requests.filter { req in
+            req.toId == me.id && req.status == .pending
+                && snapshot.blocks.contains { $0.id == req.blockId && $0.isRunning(at: now) }
+        }
+    }
+    var emergencyLeft: Int { max(0, BlockRules.emergencyUnblocksPerDay - snapshot.emergencyUsedToday) }
+
+    // MARK: Time and device state
+
+    private func tick() {
+        now = .now
+        reconcile()
+    }
+
+    /// Makes the phone match the data: shields up for a live block, down otherwise.
+    func reconcile() {
+        guard let me else {
+            if blocking.appliedBlock != nil { blocking.clear() }
+            return
+        }
+        let live = snapshot.blocks.first { $0.toId == me.id && $0.isRunning(at: now) }
+        guard let b = live, snapshot.blockingEnabled else {
+            if blocking.appliedBlock != nil { blocking.clear() }
+            appliedKey = ""
+            applyProblem = nil
+            return
+        }
+        let key = "\(b.id)|\(b.pausedUntil?.timeIntervalSince1970 ?? 0)|\(b.isPaused(at: now))"
+        if key != appliedKey {
+            let applied = AppliedBlock(blockId: b.id, scope: b.isPartnerBlock ? .partner(b.fromId) : .friends,
+                                       senderName: name(of: b.fromId), expiresAt: b.expiresAt, message: b.message)
+            do {
+                if b.isPaused(at: now), let until = b.pausedUntil {
+                    try blocking.pause(applied, until: until)
+                } else {
+                    try blocking.apply(applied)
+                }
+                applyProblem = nil
+            } catch {
+                applyProblem = error.localizedDescription
+            }
+            appliedKey = key
+        }
+        if presentedBlockId != b.id && !b.isPaused(at: now) {
+            presentedBlockId = b.id
+            showLocked = true
+        }
+    }
+
+    func refreshAuthorizationOnForeground() {
+        let worse = blocking.refreshAuthorization()
+        authorization = blocking.authorization
+        if worse { Task { try? await backend.reportScreenTimeRevoked() } }
+        reconcile()
+    }
+
+    func requestScreenTimeAccess() async {
+        authorization = await blocking.requestAuthorization()
+    }
+
+    // MARK: Actions
+
+    func run(_ work: @escaping () async throws -> Void) {
+        Task {
+            do { try await work() } catch { errorText = error.localizedDescription }
+        }
+    }
+
+    /// Same as `run` but lets the caller know if it worked (for dismissing sheets).
+    func attempt(_ work: () async throws -> Void) async -> Bool {
+        do { try await work(); return true } catch { errorText = error.localizedDescription; return false }
+    }
+
+    func handle(url: URL) {
+        guard url.scheme == AppConfig.inviteScheme,
+              let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "code" })?.value
+        else { return }
+        run { [self] in try await backend.addFriend(usernameOrCode: code) }
+    }
+}
