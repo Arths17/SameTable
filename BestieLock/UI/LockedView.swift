@@ -62,7 +62,14 @@ struct LockedView: View {
         }
         Spacer()
 
-        if b.isPartnerBlock {
+        if model.waitingForAccept != nil {
+            Button("Accept the lock") { model.accept(b) }
+                .font(.body.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .foregroundStyle(Theme.latch)
+                .background(Theme.onLatch, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        do {
             if let r = model.pendingRequest(for: b.id) {
                 Text("Asked \(sender) to unlock \(r.ask.label). Waiting.").foregroundStyle(Theme.onLatch)
             } else {
@@ -86,6 +93,6 @@ struct LockedView: View {
             .disabled(model.emergencyLeft == 0)
             .confirmationDialog("Emergency unblock?", isPresented: $confirmEmergency, titleVisibility: .visible) {
                 Button("Unblock now", role: .destructive) { model.run { try await model.backend.emergencyUnblock(blockId: b.id) } }
-            } message: { Text(b.isPartnerBlock ? "\(sender) will be told." : "Uses 1 of your \(BlockRules.emergencyUnblocksPerDay) for today.") }
+            } message: { Text("\(sender) will be told. Uses 1 of your \(BlockRules.emergencyUnblocksPerDay) for today.") }
     }
 }

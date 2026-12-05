@@ -1,6 +1,6 @@
 import Foundation
 
-/// In-memory backend with fake friends, for building the app before Firebase exists.
+/// In-memory backend with fake friends and a fake group, for building the app before Firebase exists.
 /// Enforces the same rules as the real server (BlockRules), so the UI sees realistic errors.
 final class MockBackend: BackendService {
     private var s = Snapshot()
@@ -23,26 +23,40 @@ final class MockBackend: BackendService {
         push()
     }
 
-    private func push() { onUpdate?(s) }
+    private func push() { s.blocksLoaded = isSignedIn; onUpdate?(s) }
 
     // MARK: Accounts
 
-    func signInForDevelopment(name: String) async throws {
+    func signUp(email: String, password: String, displayName: String) async throws {
+        guard email.contains("@"), password.count >= 6 else { throw BackendError.message("Use a real email and 6+ characters.") }
+        try await seed(name: displayName)
+    }
+
+    func signIn(email: String, password: String) async throws {
+        guard email.contains("@"), password.count >= 6 else { throw BackendError.message("Wrong email or password.") }
+        try await seed(name: email.split(separator: "@").first.map(String.init)?.capitalized ?? "Me")
+    }
+
+    func sendPasswordReset(email: String) async throws {}
+
+    private func seed(name: String) async throws {
         isSignedIn = true
-        s.me = UserProfile(id: "u-me", username: "", displayName: name)
-        s.inviteCode = "BEST-4821"
+        let me = UserProfile(id: "u-me", username: "", displayName: name)
+        s.me = me
+        s.inviteCode = "OFF-4821"
         s.friends = [
+            // Maya and I both said yes to each other: study partners.
             Friend(profile: people["maya"]!, state: .accepted,
-                   partnership: Partnership(iAgreed: true, theyAgreed: true, iChoseApps: true, theyChoseApps: true)),
+                   permission: Permission(iAllowThem: true, theyAllowMe: true, iChoseApps: true, theyChoseApps: true)),
             Friend(profile: people["dev"]!, state: .accepted),
             Friend(profile: people["juno"]!, state: .accepted),
             Friend(profile: people["sam"]!, state: .incomingRequest),
         ]
+        s.groups = [
+            FriendGroup(id: "g-crew", name: "Finals crew", members: [me, people["maya"]!, people["dev"]!, people["juno"]!], invited: [],
+                        iAllow: ["u-maya"], allowMe: ["u-maya", "u-dev"], iChoseApps: true)
+        ]
         push()
-    }
-
-    func signInWithApple(idToken: String, rawNonce: String) async throws {
-        throw BackendError.notImplemented("Sign in with Apple")
     }
 
     func claimUsername(_ raw: String) async throws {
@@ -73,7 +87,7 @@ final class MockBackend: BackendService {
     }
 
     func removeFriend(_ id: String) async throws {
-        endLiveBlocks(between: id, reason: .unpaired)
+        endLiveBlocks(between: id, reason: .withdrawn)
         s.friends.removeAll { $0.id == id }
         push()
     }
@@ -91,19 +105,26 @@ final class MockBackend: BackendService {
         s.blocks.contains { $0.toId == userId && $0.isRunning(at: .now) }
     }
 
-    func sendBlock(to id: String, duration: BlockDuration, message: String?) async throws {
+    func sendBlock(to id: String, duration: BlockDuration, message: String?, groupId: String?) async throws {
         guard let me = s.me else { throw BackendError.notSignedIn }
-        let friend = s.friends.first { $0.id == id }
         let trimmed = message?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let related: Bool
+        let allowed: Bool
+        if let groupId, let g = s.groups.first(where: { $0.id == groupId }) {
+            related = g.members.contains { $0.id == id }
+            allowed = g.allowMe.contains(id)
+        } else {
+            let f = s.friends.first { $0.id == id }
+            related = f?.state == .accepted
+            allowed = f?.canLock == true
+        }
         try BlockRules.validateSend(
-            senderId: me.id, targetId: id,
-            areFriends: friend?.state == .accepted, isPartner: friend?.isPartner == true,
+            senderId: me.id, targetId: id, areFriendsOrGroupmates: related, isAllowed: allowed,
             duration: duration, message: trimmed, targetHasLiveBlock: hasLiveBlock(id))
         let now = Date.now
         s.blocks.insert(Block(
-            id: UUID().uuidString, fromId: me.id, toId: id, duration: duration,
-            isPartnerBlock: friend?.isPartner == true, startedAt: now,
-            expiresAt: BlockRules.expiry(start: now, duration: duration),
+            id: UUID().uuidString, fromId: me.id, toId: id, duration: duration, groupId: groupId,
+            startedAt: now, expiresAt: BlockRules.expiry(start: now, duration: duration),
             message: (trimmed?.isEmpty ?? true) ? nil : trimmed, status: .active), at: 0)
         push()
     }
@@ -140,7 +161,7 @@ final class MockBackend: BackendService {
         try BlockRules.validateEmergency(usedToday: s.emergencyUsedToday)
         s.emergencyUsedToday += 1
         end(i, reason: .emergency)
-        if s.blocks[i].isPartnerBlock { addActivity(.emergencyUnblock, actor: me.id, to: s.blocks[i].fromId) }
+        addActivity(.emergencyUnblock, actor: me.id, to: s.blocks[i].fromId)
         push()
     }
 
@@ -150,44 +171,40 @@ final class MockBackend: BackendService {
         if !on {
             for i in s.blocks.indices where s.blocks[i].toId == me.id && s.blocks[i].status == .active {
                 end(i, reason: .turnedOff)
-                if s.blocks[i].isPartnerBlock { addActivity(.blockingTurnedOff, actor: me.id, to: s.blocks[i].fromId) }
+                addActivity(.blockingTurnedOff, actor: me.id, to: s.blocks[i].fromId)
             }
         }
         push()
     }
 
-    func reportScreenTimeRevoked() async throws {
-        guard let me = s.me else { return }
-        for f in s.friends where f.isPartner { addActivity(.screenTimeRevoked, actor: me.id, to: f.id) }
-        push()
-    }
+    func reportScreenTimeRevoked() async throws { /* the real server tells everyone allowed to lock me */ }
 
     private func addActivity(_ k: ActivityKind, actor: String, to: String) {
-        // In the mock nobody else is a real phone, so activity aimed at "me" is only produced by simulate*.
+        // Nobody else is a real phone in the mock, so this only fills the feed when simulate* aims at "me".
         s.activity.insert(Activity(id: UUID().uuidString, actorId: actor, toId: to, kind: k, at: .now), at: 0)
     }
 
-    // MARK: Partners
+    // MARK: Permission
 
-    func setPartnership(with id: String, agree: Bool, choseApps: Bool) async throws {
+    func setPermission(for id: String, allow: Bool, choseApps: Bool) async throws {
         guard let i = s.friends.firstIndex(where: { $0.id == id && $0.state == .accepted }) else { throw BlockRules.Failure.notFriends }
-        if agree {
-            var p = s.friends[i].partnership ?? Partnership(iAgreed: false, theyAgreed: false, iChoseApps: false, theyChoseApps: false)
-            p.iAgreed = true
-            p.iChoseApps = choseApps
-            s.friends[i].partnership = p
-        } else {
-            let wasActive = s.friends[i].isPartner
-            s.friends[i].partnership = nil
-            endLiveBlocks(between: id, reason: .unpaired)
-            if wasActive, let me = s.me { addActivity(.unpaired, actor: me.id, to: id) }
+        var p = s.friends[i].permission ?? Permission(iAllowThem: false, theyAllowMe: false, iChoseApps: false, theyChoseApps: false)
+        p.iAllowThem = allow
+        p.iChoseApps = allow && choseApps
+        s.friends[i].permission = p
+        if !allow {
+            // Taking permission back ends their lock on me right now, and they're told.
+            for b in s.blocks.indices where s.blocks[b].fromId == id && s.blocks[b].toId == s.me?.id && s.blocks[b].status == .active {
+                end(b, reason: .withdrawn)
+            }
+            if let me = s.me { addActivity(.withdrew, actor: me.id, to: id) }
         }
         push()
     }
 
     func requestUnblock(blockId: String, ask: UnblockAsk) async throws {
         guard let me = s.me, let b = s.blocks.first(where: { $0.id == blockId }),
-              b.toId == me.id, b.isPartnerBlock, b.isRunning(at: .now) else { throw BlockRules.Failure.notPartner }
+              b.toId == me.id, b.isRunning(at: .now) else { throw BlockRules.Failure.notAllowed }
         guard !s.requests.contains(where: { $0.blockId == blockId && $0.status == .pending }) else { return }
         s.requests.insert(UnblockRequest(id: UUID().uuidString, blockId: blockId, fromId: me.id, toId: b.fromId,
                                          ask: ask, status: .pending, createdAt: .now), at: 0)
@@ -207,26 +224,67 @@ final class MockBackend: BackendService {
         push()
     }
 
-    // MARK: Debug helpers (mock only; the Debug menu in Settings calls these)
+    // MARK: Groups
 
-    func simulateBlock(from username: String, duration: BlockDuration, message: String?) {
-        guard let me = s.me, let p = people[username], hasLiveBlock(me.id) == false, s.blockingEnabled else { return }
-        let isPartner = s.friends.first { $0.id == p.id }?.isPartner == true
+    func createGroup(name: String, inviteIds: [String]) async throws {
+        guard let me = s.me else { throw BackendError.notSignedIn }
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty, n.count <= BlockRules.groupNameMaxLength else { throw BackendError.message("Give it a short name.") }
+        guard inviteIds.count < BlockRules.groupMaxMembers else { throw BackendError.message("That's too many people.") }
+        let invited = inviteIds.compactMap { id in s.friends.first { $0.id == id && $0.state == .accepted }?.profile }
+        s.groups.append(FriendGroup(id: UUID().uuidString, name: n, members: [me], invited: invited))
+        push()
+    }
+
+    func respondToGroupInvite(_ groupId: String, accept: Bool) async throws {
+        guard let i = s.groups.firstIndex(where: { $0.id == groupId && $0.iAmInvited }), let me = s.me else { return }
+        if accept { s.groups[i].members.append(me); s.groups[i].iAmInvited = false } else { s.groups.remove(at: i) }
+        push()
+    }
+
+    func leaveGroup(_ groupId: String) async throws {
+        guard let i = s.groups.firstIndex(where: { $0.id == groupId }), let me = s.me else { return }
+        for b in s.blocks.indices where s.blocks[b].groupId == groupId && s.blocks[b].status == .active
+            && (s.blocks[b].toId == me.id || s.blocks[b].fromId == me.id) { end(b, reason: .withdrawn) }
+        s.groups.remove(at: i)
+        push()
+    }
+
+    func setGroupPermission(groupId: String, memberId: String, allow: Bool, choseApps: Bool) async throws {
+        guard let i = s.groups.firstIndex(where: { $0.id == groupId }), let me = s.me else { return }
+        if allow {
+            s.groups[i].iAllow.insert(memberId)
+            s.groups[i].iChoseApps = choseApps
+        } else {
+            s.groups[i].iAllow.remove(memberId)
+            for b in s.blocks.indices where s.blocks[b].groupId == groupId && s.blocks[b].fromId == memberId
+                && s.blocks[b].toId == me.id && s.blocks[b].status == .active { end(b, reason: .withdrawn) }
+            addActivity(.withdrew, actor: me.id, to: memberId)
+        }
+        push()
+    }
+
+    // MARK: Debug helpers (mock only; the Debug section in Settings calls these)
+
+    func simulateBlock(from username: String, duration: BlockDuration, message: String?, groupId: String? = nil) {
+        guard let me = s.me, let p = people[username], !hasLiveBlock(me.id), s.blockingEnabled else { return }
+        let allowed = groupId == nil
+            ? s.friends.first { $0.id == p.id }?.canLockMe == true
+            : s.groups.first { $0.id == groupId }?.iAllow.contains(p.id) == true
+        guard allowed else { return }
         let now = Date.now
-        s.blocks.insert(Block(id: UUID().uuidString, fromId: p.id, toId: me.id, duration: duration,
-                              isPartnerBlock: isPartner, startedAt: now,
-                              expiresAt: BlockRules.expiry(start: now, duration: duration),
+        s.blocks.insert(Block(id: UUID().uuidString, fromId: p.id, toId: me.id, duration: duration, groupId: groupId,
+                              startedAt: now, expiresAt: BlockRules.expiry(start: now, duration: duration),
                               message: message, status: .active), at: 0)
         push()
     }
 
-    /// Pretends the other side answered my unblock request.
     func simulateAnswer(approve: Bool) {
         guard let r = s.requests.first(where: { $0.status == .pending }) else { return }
         Task { try? await respondToUnblockRequest(r.id, approve: approve) }
     }
 
-    func simulatePartnerLifts() {
+    func simulateBlockerLifts() {
         guard let me = s.me, let i = s.blocks.firstIndex(where: { $0.toId == me.id && $0.status == .active }) else { return }
         end(i, reason: .unlockedBySender)
         push()

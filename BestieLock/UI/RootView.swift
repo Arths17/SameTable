@@ -49,6 +49,9 @@ struct MainTabs: View {
             NavigationStack { FriendsView() }
                 .tabItem { Label("Friends", systemImage: "person.2") }
                 .badge(model.incomingRequests.count + model.requestsForMe.count)
+            NavigationStack { GroupsView() }
+                .tabItem { Label("Groups", systemImage: "person.3") }
+                .badge(model.snapshot.groups.filter { $0.iAmInvited }.count)
             NavigationStack { HistoryView() }
                 .tabItem { Label("History", systemImage: "clock") }
             NavigationStack { SettingsView() }

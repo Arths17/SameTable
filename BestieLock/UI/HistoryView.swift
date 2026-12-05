@@ -24,7 +24,7 @@ struct HistoryView: View {
             case .blockingTurnedOff: t = "\(who) turned blocking off"
             case .blockingTurnedOn: t = "\(who) turned blocking back on"
             case .screenTimeRevoked: t = "\(who)'s Screen Time access looks off"
-            case .unpaired: t = "\(who) unpaired"
+            case .withdrew: t = "\(who) took back permission"
             }
             return Entry(id: a.id, date: a.at, text: t)
         }

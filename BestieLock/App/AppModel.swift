@@ -16,6 +16,8 @@ final class AppModel {
     /// Why shields couldn't go up (e.g. no apps chosen), shown on the locked screen.
     private(set) var applyProblem: String?
     private var appliedKey = ""
+    /// Locks the user tapped "accept" on. Only used when SharedConfig.tapToAccept is on.
+    private(set) var acceptedBlockIds: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "acceptedBlocks") ?? [])
     private var ticker: Task<Void, Never>?
 
     init(backend: BackendService, blocking: BlockingService) {
@@ -28,6 +30,9 @@ final class AppModel {
         backend.start { [weak self] snap in
             guard let self else { return }
             self.snapshot = snap
+            #if canImport(FamilyControls) && canImport(ManagedSettings) && canImport(DeviceActivity)
+            SharedStore.blockingEnabled = snap.blockingEnabled
+            #endif
             self.reconcile()
         }
         ticker?.cancel()
@@ -78,15 +83,16 @@ final class AppModel {
 
     private func tick() {
         now = .now
+        #if canImport(FamilyControls) && canImport(ManagedSettings) && canImport(DeviceActivity)
+        if AppConfig.useRealBlocking { ShieldController.expireIfNeeded(now: now) }
+        #endif
         reconcile()
     }
 
     /// Makes the phone match the data: shields up for a live block, down otherwise.
     func reconcile() {
-        guard let me else {
-            if blocking.appliedBlock != nil { blocking.clear() }
-            return
-        }
+        // Never drop a shield on an empty or half-loaded snapshot (app just launched, offline, signed out).
+        guard let me, snapshot.blocksLoaded else { return }
         let live = snapshot.blocks.first { $0.toId == me.id && $0.isRunning(at: now) }
         guard let b = live, snapshot.blockingEnabled else {
             if blocking.appliedBlock != nil { blocking.clear() }
@@ -94,9 +100,13 @@ final class AppModel {
             applyProblem = nil
             return
         }
+        if SharedConfig.tapToAccept && !acceptedBlockIds.contains(b.id) {
+            if presentedBlockId != b.id { presentedBlockId = b.id; showLocked = true }
+            return   // waiting for the tap
+        }
         let key = "\(b.id)|\(b.pausedUntil?.timeIntervalSince1970 ?? 0)|\(b.isPaused(at: now))"
         if key != appliedKey {
-            let applied = AppliedBlock(blockId: b.id, scope: b.isPartnerBlock ? .partner(b.fromId) : .friends,
+            let applied = AppliedBlock(blockId: b.id, scope: b.groupId.map { .group($0) } ?? .blocker(b.fromId),
                                        senderName: name(of: b.fromId), expiresAt: b.expiresAt, message: b.message)
             do {
                 if b.isPaused(at: now), let until = b.pausedUntil {
@@ -113,6 +123,31 @@ final class AppModel {
         if presentedBlockId != b.id && !b.isPaused(at: now) {
             presentedBlockId = b.id
             showLocked = true
+        }
+    }
+
+    var waitingForAccept: Block? {
+        guard SharedConfig.tapToAccept, let b = blockOnMe, !acceptedBlockIds.contains(b.id) else { return nil }
+        return b
+    }
+
+    func accept(_ block: Block) {
+        acceptedBlockIds.insert(block.id)
+        UserDefaults.standard.set(Array(acceptedBlockIds), forKey: "acceptedBlocks")
+        appliedKey = ""
+        reconcile()
+    }
+
+    func signOut() {
+        blocking.clear()
+        appliedKey = ""
+        backend.signOut()
+    }
+
+    func deleteAccount() {
+        run { [self] in
+            try await backend.deleteAccount()
+            blocking.clear()
         }
     }
 

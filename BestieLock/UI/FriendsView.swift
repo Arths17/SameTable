@@ -97,9 +97,10 @@ struct FriendRow: View {
         if let b = model.blockFromMe(to: friend.id) { return "Locked by you · \(TimeText.words(b.remaining(at: model.now))) left" }
         if let b = model.blockOnMe, b.fromId == friend.id { return "Locked you · \(TimeText.words(b.remaining(at: model.now))) left" }
         var parts: [String] = []
-        if friend.isPartner { parts.append("Partner") }
+        if friend.canLock && friend.canLockMe { parts.append("Partners") }
+        else if friend.canLock { parts.append("You can lock them") }
+        else if friend.canLockMe { parts.append("Can lock you") }
         if friend.muted { parts.append("Muted") }
-        if let p = friend.partnership, !p.isActive { parts.append(p.iAgreed ? "Partner invite sent" : "Wants to partner") }
         return parts.isEmpty ? "@\(friend.profile.username)" : parts.joined(separator: " · ")
     }
 
@@ -156,7 +157,7 @@ struct AddFriendSheet: View {
                 Section("Your invite") {
                     LabeledContent("Code", value: model.snapshot.inviteCode)
                     ShareLink(item: URL(string: "\(AppConfig.inviteScheme)://add?code=\(model.snapshot.inviteCode)")!,
-                              message: Text("Add me on BestieLock. Code: \(model.snapshot.inviteCode)")) {
+                              message: Text("Add me on Offlimits. Code: \(model.snapshot.inviteCode)")) {
                         Text("Share invite link")
                     }
                 }

@@ -1,5 +1,5 @@
 {
-  "name": "bestielock-rules-tests", "private": true,
-  "scripts": { "test": "firebase emulators:exec --only firestore --project demo-bestielock --config ../firebase.json \"node --test rules.test.mjs\"" },
+  "name": "offlimits-rules-tests", "private": true,
+  "scripts": { "test": "firebase emulators:exec --only firestore --project demo-offlimits --config ../firebase.json \"node --test rules.test.mjs\"" },
   "devDependencies": { "@firebase/rules-unit-testing": "^4.0.0", "firebase": "^11.0.0" }
 }

@@ -1,47 +1,79 @@
 import SwiftUI
-import AuthenticationServices
 
 struct SignInView: View {
     @Environment(AppModel.self) private var model
+    @State private var creating = true
     @State private var name = ""
+    @State private var email = ""
+    @State private var password = ""
+    @State private var busy = false
+
+    private var ready: Bool {
+        !email.isEmpty && password.count >= 6 && (!creating || !name.trimmingCharacters(in: .whitespaces).isEmpty)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Spacer(minLength: 24)
-            LatchView(progress: 1, height: 40).frame(maxWidth: 240)
-            Text("BestieLock")
-                .font(Theme.displayBig).foregroundStyle(Theme.ink)
-            Text("Lock your friends out of their apps for a bit. They can do it to you too.")
-                .font(Theme.body).foregroundStyle(Theme.slate)
-            Spacer()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                LatchView(progress: 1, height: 40).frame(maxWidth: 240).padding(.top, 24)
+                Text("Offlimits").font(Theme.displayBig).foregroundStyle(Theme.ink)
+                Text("Lock your friends out of their apps for a bit. They can do it to you too, if you let them.")
+                    .font(Theme.body).foregroundStyle(Theme.slate)
 
-            if AppConfig.appleSignInEnabled {
-                SignInWithAppleButton(.continue) { _ in } onCompletion: { _ in
-                    // Wired to FirebaseBackend.signInWithApple once the paid team is active (docs/setup.md, part 3).
-                }
-                .signInWithAppleButtonStyle(.black)
-                .frame(height: 50)
-            }
+                VStack(alignment: .leading, spacing: 12) {
+                    Picker("", selection: $creating) {
+                        Text("New here").tag(true)
+                        Text("I have an account").tag(false)
+                    }
+                    .pickerStyle(.segmented)
 
-            if AppConfig.developmentSignInEnabled {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label2("Development sign-in")
-                    TextField("Your name", text: $name)
-                        .textContentType(.givenName)
+                    if creating {
+                        field("First name", text: $name).textContentType(.givenName)
+                    }
+                    field("Email", text: $email)
+                        .textContentType(.emailAddress).keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    SecureField("Password (6+ characters)", text: $password)
+                        .textContentType(creating ? .newPassword : .password)
                         .padding(12)
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.rule, lineWidth: 1.5))
-                    Button("Continue") {
-                        let n = name.trimmingCharacters(in: .whitespaces)
-                        model.run { try await model.backend.signInForDevelopment(name: n.isEmpty ? "Me" : n) }
+
+                    Button(creating ? "Make my account" : "Sign in") {
+                        busy = true
+                        Task {
+                            _ = await model.attempt {
+                                if creating { try await model.backend.signUp(email: email, password: password, displayName: name.trimmingCharacters(in: .whitespaces)) }
+                                else { try await model.backend.signIn(email: email, password: password) }
+                            }
+                            busy = false
+                        }
                     }
                     .buttonStyle(PrimaryButtonStyle())
-                    Text("Only in test builds. The real app uses Sign in with Apple.")
+                    .disabled(!ready || busy)
+                    .opacity(ready ? 1 : 0.5)
+
+                    if !creating {
+                        Button("Forgot password?") {
+                            Task {
+                                if await model.attempt({ try await model.backend.sendPasswordReset(email: email) }) {
+                                    model.errorText = "Check your email."
+                                }
+                            }
+                        }
                         .font(.footnote).foregroundStyle(Theme.slate)
+                        .disabled(email.isEmpty)
+                    }
                 }
             }
+            .padding(24)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func field(_ title: String, text: Binding<String>) -> some View {
+        TextField(title, text: text)
+            .padding(12)
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.rule, lineWidth: 1.5))
     }
 }
 

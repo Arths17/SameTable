@@ -1,5 +1,5 @@
 {
-  "name": "bestielock-functions",
+  "name": "offlimits-functions",
   "private": true,
   "main": "lib/index.js",
   "engines": { "node": "22" },

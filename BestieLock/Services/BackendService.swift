@@ -7,8 +7,9 @@ protocol BackendService: AnyObject {
 
     // Accounts
     var signedIn: Bool { get }
-    func signInForDevelopment(name: String) async throws
-    func signInWithApple(idToken: String, rawNonce: String) async throws
+    func signUp(email: String, password: String, displayName: String) async throws
+    func signIn(email: String, password: String) async throws
+    func sendPasswordReset(email: String) async throws
     func claimUsername(_ raw: String) async throws
     func signOut()
     func deleteAccount() async throws
@@ -21,16 +22,23 @@ protocol BackendService: AnyObject {
     func report(userId: String, reason: String) async throws
 
     // Blocks
-    func sendBlock(to id: String, duration: BlockDuration, message: String?) async throws
+    /// `groupId` is set when the lock goes through a group; otherwise it's a direct permission between two friends.
+    func sendBlock(to id: String, duration: BlockDuration, message: String?, groupId: String?) async throws
     func endBlock(_ blockId: String) async throws          // sender lifts it
     func emergencyUnblock(blockId: String) async throws    // receiver, 2 a day
     func setBlockingEnabled(_ on: Bool) async throws       // receiver switch
     func reportScreenTimeRevoked() async throws
 
-    // Partners
-    func setPartnership(with id: String, agree: Bool, choseApps: Bool) async throws  // agree == false: unpair
+    // Permission: "they may lock me". Each person decides only about themselves.
+    func setPermission(for id: String, allow: Bool, choseApps: Bool) async throws  // allow == false takes it back
     func requestUnblock(blockId: String, ask: UnblockAsk) async throws
     func respondToUnblockRequest(_ id: String, approve: Bool) async throws
+
+    // Groups
+    func createGroup(name: String, inviteIds: [String]) async throws
+    func respondToGroupInvite(_ groupId: String, accept: Bool) async throws
+    func leaveGroup(_ groupId: String) async throws
+    func setGroupPermission(groupId: String, memberId: String, allow: Bool, choseApps: Bool) async throws
 }
 
 enum BackendError: LocalizedError {

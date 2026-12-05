@@ -19,6 +19,7 @@ final class FirebaseBackend: BackendService {
     private var snap = Snapshot()
     private var profiles: [String: UserProfile] = [:]
     private var friendshipDocs: [QueryDocumentSnapshot] = []
+    private var groupDocs: [QueryDocumentSnapshot] = []
     private var uid: String? { Auth.auth().currentUser?.uid }
 
     var signedIn: Bool { Auth.auth().currentUser != nil }
@@ -58,10 +59,16 @@ final class FirebaseBackend: BackendService {
             self.friendshipDocs = qs.documents
             self.loadProfiles(for: qs.documents, me: uid)
         })
+        listeners.append(db.collection("groups").whereField("involved", arrayContains: uid).addSnapshotListener { [weak self] qs, _ in
+            guard let self, let qs else { return }
+            self.groupDocs = qs.documents
+            self.loadGroupProfiles(me: uid)
+        })
         listeners.append(db.collection("blocks").whereField("members", arrayContains: uid)
             .order(by: "startedAt", descending: true).limit(to: 50).addSnapshotListener { [weak self] qs, _ in
                 guard let self, let qs else { return }
                 self.snap.blocks = qs.documents.compactMap { Self.block(from: $0) }
+                self.snap.blocksLoaded = true
                 self.push()
             })
         listeners.append(db.collection("unblockRequests").whereField("members", arrayContains: uid)
@@ -97,6 +104,37 @@ final class FirebaseBackend: BackendService {
         if missing.isEmpty { rebuildFriends(me: me) }
     }
 
+    private func loadGroupProfiles(me: String) {
+        let ids = Set(groupDocs.flatMap { ($0.data()["involved"] as? [String]) ?? [] }).filter { profiles[$0] == nil && $0 != me }
+        Task {
+            for id in ids {
+                if let d = try? await db.collection("profiles").document(id).getDocument().data() {
+                    profiles[id] = UserProfile(id: id, username: d["username"] as? String ?? "", displayName: d["displayName"] as? String ?? "Someone")
+                }
+            }
+            rebuildGroups(me: me)
+            rebuildFriends(me: me)
+        }
+        if ids.isEmpty { rebuildGroups(me: me) }
+    }
+
+    private func rebuildGroups(me: String) {
+        let mine = snap.me ?? UserProfile(id: me, username: "", displayName: "Me")
+        func profile(_ id: String) -> UserProfile? { id == me ? mine : profiles[id] }
+        snap.groups = groupDocs.map { d in
+            let x = d.data()
+            let members = (x["members"] as? [String] ?? []).compactMap(profile)
+            let invited = (x["invited"] as? [String] ?? []).filter { $0 != me }.compactMap(profile)
+            let allow = x["allow"] as? [String: [String]] ?? [:]
+            let choseApps = x["choseApps"] as? [String: Bool] ?? [:]
+            let allowMe = Set(allow.filter { $0.value.contains(me) }.map(\.key))
+            return FriendGroup(id: d.documentID, name: x["name"] as? String ?? "Group", members: members, invited: invited,
+                               iAmInvited: (x["invited"] as? [String] ?? []).contains(me),
+                               iAllow: Set(allow[me] ?? []), allowMe: allowMe, iChoseApps: choseApps[me] ?? false)
+        }
+        push()
+    }
+
     private func rebuildFriends(me: String) {
         snap.friends = friendshipDocs.compactMap { d in
             let x = d.data()
@@ -104,14 +142,14 @@ final class FirebaseBackend: BackendService {
                   let profile = profiles[other], let status = x["status"] as? String else { return nil }
             let state: FriendshipState = status == "accepted" ? .accepted : ((x["requestedBy"] as? String) == me ? .outgoingRequest : .incomingRequest)
             let muted = (x["muted"] as? [String: Bool])?[me] ?? false
-            let partner = x["partner"] as? [String: [String: Any]] ?? [:]
-            var partnership: Partnership?
-            if !partner.isEmpty {
-                partnership = Partnership(
-                    iAgreed: partner[me]?["agreed"] as? Bool ?? false, theyAgreed: partner[other]?["agreed"] as? Bool ?? false,
-                    iChoseApps: partner[me]?["choseApps"] as? Bool ?? false, theyChoseApps: partner[other]?["choseApps"] as? Bool ?? false)
+            let allow = x["allow"] as? [String: [String: Any]] ?? [:]
+            var permission: Permission?
+            if !allow.isEmpty {
+                permission = Permission(
+                    iAllowThem: allow[me]?["agreed"] as? Bool ?? false, theyAllowMe: allow[other]?["agreed"] as? Bool ?? false,
+                    iChoseApps: allow[me]?["choseApps"] as? Bool ?? false, theyChoseApps: allow[other]?["choseApps"] as? Bool ?? false)
             }
-            return Friend(profile: profile, state: state, muted: muted, partnership: partnership)
+            return Friend(profile: profile, state: state, muted: muted, permission: permission)
         }
         push()
     }
@@ -124,7 +162,7 @@ final class FirebaseBackend: BackendService {
         let dur = x["duration"] as? [String: Any]
         let duration: BlockDuration = (dur?["kind"] as? String) == "untilUnlocked" ? .untilUnlocked : .minutes(dur?["minutes"] as? Int ?? 15)
         var b = Block(id: d.documentID, fromId: from, toId: to, duration: duration,
-                      isPartnerBlock: x["isPartnerBlock"] as? Bool ?? false, startedAt: started, expiresAt: expires,
+                      groupId: x["groupId"] as? String, startedAt: started, expiresAt: expires,
                       message: x["message"] as? String, status: status)
         b.endedAt = (x["endedAt"] as? Timestamp)?.dateValue()
         b.endReason = (x["endReason"] as? String).flatMap(EndReason.init(rawValue:))
@@ -159,20 +197,36 @@ final class FirebaseBackend: BackendService {
 
     // MARK: Accounts
 
-    func signInForDevelopment(name: String) async throws {
-        #if DEBUG
-        try await Auth.auth().signInAnonymously()
-        try await call("bootstrap", ["displayName": name, "timeZone": TimeZone.current.identifier])
-        #else
-        throw BackendError.message("Not available.")
-        #endif
+    func signUp(email: String, password: String, displayName: String) async throws {
+        do {
+            try await Auth.auth().createUser(withEmail: email, password: password)
+        } catch { throw Self.friendly(error) }
+        try await call("bootstrap", ["displayName": displayName, "timeZone": TimeZone.current.identifier])
     }
 
-    func signInWithApple(idToken: String, rawNonce: String) async throws {
-        let cred = OAuthProvider.appleCredential(withIDToken: idToken, rawNonce: rawNonce, fullName: nil)
-        let result = try await Auth.auth().signIn(with: cred)
-        let name = result.user.displayName ?? "Friend"
-        try await call("bootstrap", ["displayName": name, "timeZone": TimeZone.current.identifier])
+    func signIn(email: String, password: String) async throws {
+        do {
+            try await Auth.auth().signIn(withEmail: email, password: password)
+        } catch { throw Self.friendly(error) }
+    }
+
+    func sendPasswordReset(email: String) async throws {
+        do { try await Auth.auth().sendPasswordReset(withEmail: email) } catch { throw Self.friendly(error) }
+    }
+
+    /// Plain words for the common sign-in mistakes.
+    private static func friendly(_ error: Error) -> Error {
+        let ns = error as NSError
+        guard ns.domain == AuthErrorDomain, let code = AuthErrorCode(rawValue: ns.code) else { return error }
+        switch code {
+        case .invalidEmail: return BackendError.message("That email doesn't look right.")
+        case .emailAlreadyInUse: return BackendError.message("That email already has an account. Try signing in.")
+        case .weakPassword: return BackendError.message("Use at least 6 characters.")
+        case .wrongPassword, .invalidCredential, .userNotFound: return BackendError.message("Wrong email or password.")
+        case .networkError: return BackendError.message("No connection.")
+        case .tooManyRequests: return BackendError.message("Too many tries. Wait a minute.")
+        default: return error
+        }
     }
 
     func claimUsername(_ raw: String) async throws {
@@ -197,8 +251,9 @@ final class FirebaseBackend: BackendService {
 
     // MARK: Blocks
 
-    func sendBlock(to id: String, duration: BlockDuration, message: String?) async throws {
+    func sendBlock(to id: String, duration: BlockDuration, message: String?, groupId: String?) async throws {
         var data: [String: Any] = ["toId": id]
+        if let groupId { data["groupId"] = groupId }
         switch duration {
         case .minutes(let m): data["minutes"] = m
         case .untilUnlocked: data["untilUnlocked"] = true
@@ -211,10 +266,10 @@ final class FirebaseBackend: BackendService {
     func setBlockingEnabled(_ on: Bool) async throws { try await call("setBlockingEnabled", ["on": on]) }
     func reportScreenTimeRevoked() async throws { try await call("reportRevoked") }
 
-    // MARK: Partners
+    // MARK: Permission
 
-    func setPartnership(with id: String, agree: Bool, choseApps: Bool) async throws {
-        try await call("setPartnership", ["friendId": id, "agree": agree, "choseApps": choseApps])
+    func setPermission(for id: String, allow: Bool, choseApps: Bool) async throws {
+        try await call("setPermission", ["friendId": id, "allow": allow, "choseApps": choseApps])
     }
     func requestUnblock(blockId: String, ask: UnblockAsk) async throws {
         let a: [String: Any]
@@ -226,6 +281,15 @@ final class FirebaseBackend: BackendService {
     }
     func respondToUnblockRequest(_ id: String, approve: Bool) async throws {
         try await call("respondUnblock", ["requestId": id, "approve": approve])
+    }
+
+    // MARK: Groups
+
+    func createGroup(name: String, inviteIds: [String]) async throws { try await call("createGroup", ["name": name, "inviteIds": inviteIds]) }
+    func respondToGroupInvite(_ groupId: String, accept: Bool) async throws { try await call("respondGroupInvite", ["groupId": groupId, "accept": accept]) }
+    func leaveGroup(_ groupId: String) async throws { try await call("leaveGroup", ["groupId": groupId]) }
+    func setGroupPermission(groupId: String, memberId: String, allow: Bool, choseApps: Bool) async throws {
+        try await call("setGroupPermission", ["groupId": groupId, "memberId": memberId, "allow": allow, "choseApps": choseApps])
     }
 
     // MARK: Push

@@ -33,6 +33,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Groups. Members and people who were invited can read; nobody writes from the client.
+    match /groups/{id} {
+      allow read: if signedIn() && request.auth.uid in resource.data.involved;
+      allow write: if false;
+    }
+
     match /blocks/{id} {
       allow read: if signedIn() && request.auth.uid in resource.data.members;
       allow write: if false;

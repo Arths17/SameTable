@@ -1,4 +1,4 @@
-# BestieLock design
+# Offlimits design
 
 ## The one idea: a padlock hasp on a hall pass
 Friends locking each other out is a physical, slightly mischievous act: someone snaps a latch shut on your thing. So the whole app is built around one object, **the latch**: a heavy horizontal bolt that slides across a slot. Open = bolt retracted, shown in ink on paper. Locked = bolt thrown, shown in signal orange. Everything else is quiet paper and ink, so the latch is the only loud thing.
@@ -28,7 +28,7 @@ No custom font files. Sizes scale with Dynamic Type; layouts reflow to a vertica
 ## Layout rules
 - Lists, not card grids. Friends are rows separated by hairlines, left-aligned. Rows show the name, one status line ("locked by you, 22 min left") and a trailing latch glyph.
 - Left-aligned text. Centered text only on the full-screen block moment.
-- Standard iOS: `TabView` (Friends, History, Settings), `NavigationStack`, sheets for sending a block, system `Toggle`, `Picker`, confirmation dialogs for destructive things. Swipe actions on friend rows (mute, remove).
+- Standard iOS: `TabView` (Friends, Groups, History, Settings), `NavigationStack`, sheets for sending a block, system `Toggle`, `Picker`, confirmation dialogs for destructive things. Swipe actions on friend rows (mute, remove).
 - Icons: SF Symbols, one weight. No emoji as icons. No sparkles.
 - The latch is drawn with SwiftUI shapes (a rounded slot and a rounded bolt), no images.
 
@@ -40,7 +40,7 @@ No custom font files. Sizes scale with Dynamic Type; layouts reflow to a vertica
 Short, specific, text-message style. Examples:
 - "Maya locked Instagram. 22 min left."
 - "Send a lock" / "Lock it" / "Unlock"
-- "Needs both of you to say yes." (pairing)
+- "Maya hasn't said you can lock them." / "You decide that after."
 - "Ask Maya to unlock" / "Asked. Waiting on Maya."
 - "That's your 2 for today."
 Avoid: "unlock your potential", "stay focused", "journey", exclamation strings.
@@ -58,10 +58,11 @@ Avoid: "unlock your potential", "stay focused", "journey", exclamation strings.
 1. Welcome / sign in
 2. Pick username
 3. Friends (list, requests on top, add-by-code)
-4. Friend detail (send a lock, partner status, mute/remove/report)
+4. Friend detail (lock them if they said yes, let them lock you, mute/remove/report)
 5. Send a lock (sheet)
-6. Partner setup (choose apps they may block, consent, pair)
+6. "Let them lock me" (choose apps, say yes once)
+6b. Groups: members, and who in the group may lock me
 7. Locked screen (what you see when blocked)
-8. Requests from the partner ("Maya wants time on Instagram")
+8. Unlock asks from people I locked ("Maya wants out")
 9. History
 10. Settings (my blockable apps, blocking on/off, report, delete account, contact)

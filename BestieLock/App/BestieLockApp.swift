@@ -41,6 +41,9 @@ struct BestieLockApp: App {
     }
 
     private static func makeBlocking() -> BlockingService {
-        MockBlockingService()
+        #if canImport(FamilyControls) && canImport(ManagedSettings) && canImport(DeviceActivity)
+        if AppConfig.useRealBlocking { return ScreenTimeBlockingService() }
+        #endif
+        return MockBlockingService()
     }
 }

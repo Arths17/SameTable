@@ -8,11 +8,13 @@ nonisolated enum BlockRules {
     static let untilUnlockedSafetyHours = 12
     static let emergencyUnblocksPerDay = 2
     static let messageMaxLength = 80
+    static let groupNameMaxLength = 30
+    static let groupMaxMembers = 12
     static let usernameRange = 3...20
 
     enum Failure: Error, Equatable, LocalizedError {
         case notFriends
-        case notPartner
+        case notAllowed
         case targetAlreadyBlocked
         case badDuration
         case messageTooLong
@@ -22,7 +24,7 @@ nonisolated enum BlockRules {
         var errorDescription: String? {
             switch self {
             case .notFriends: return "You two aren't friends yet."
-            case .notPartner: return "Only your partner can do that."
+            case .notAllowed: return "They haven't said you can lock them."
             case .targetAlreadyBlocked: return "They're already locked."
             case .badDuration: return "Pick 15, 30 or 60 minutes."
             case .messageTooLong: return "Keep it under \(BlockRules.messageMaxLength) characters."
@@ -39,20 +41,19 @@ nonisolated enum BlockRules {
         }
     }
 
-    /// Validates a new block. `targetHasLiveBlock` is "one active block per person".
+    /// Validates a new block. `isAllowed` is "the target said I may lock them" (directly, or inside the group used).
+    /// `targetHasLiveBlock` is "one active block per person".
     static func validateSend(
         senderId: String, targetId: String,
-        areFriends: Bool, isPartner: Bool,
+        areFriendsOrGroupmates: Bool, isAllowed: Bool,
         duration: BlockDuration, message: String?,
         targetHasLiveBlock: Bool
     ) throws {
         guard senderId != targetId else { throw Failure.selfTarget }
-        guard areFriends else { throw Failure.notFriends }
-        switch duration {
-        case .minutes(let m):
+        guard areFriendsOrGroupmates else { throw Failure.notFriends }
+        guard isAllowed else { throw Failure.notAllowed }
+        if case .minutes(let m) = duration {
             guard allowedMinutes.contains(m), m <= maxMinutes else { throw Failure.badDuration }
-        case .untilUnlocked:
-            guard isPartner else { throw Failure.notPartner }
         }
         if let message, message.count > messageMaxLength { throw Failure.messageTooLong }
         guard !targetHasLiveBlock else { throw Failure.targetAlreadyBlocked }

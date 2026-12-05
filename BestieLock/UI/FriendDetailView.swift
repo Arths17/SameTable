@@ -5,10 +5,9 @@ struct FriendDetailView: View {
     @Environment(\.dismiss) private var dismiss
     let friendId: String
     @State private var showSend = false
-    @State private var showPartner = false
+    @State private var showPermission = false
     @State private var confirmRemove = false
-    @State private var confirmUnpair = false
-    @State private var reportReason: String?
+    @State private var confirmWithdraw = false
     @State private var showReport = false
 
     var body: some View {
@@ -22,10 +21,10 @@ struct FriendDetailView: View {
                     .listRowBackground(Color.clear)
                 }
 
-                Section { lockSection(f) } header: { Label2("Lock") }
+                Section { lockSection(f) } header: { Label2("Lock \(f.profile.displayName)") }
 
-                Section { partnerSection(f) } header: { Label2("Partner") } footer: {
-                    Text("Partners can lock each other instantly, until they unlock it. Built for study sessions.")
+                Section { permissionSection(f) } header: { Label2("Lock you") } footer: {
+                    Text("You pick the apps. They stay on your phone. They can lock you right away, with no asking. You can ask them to unlock, or take it back any time.")
                 }
 
                 Section {
@@ -36,17 +35,17 @@ struct FriendDetailView: View {
             }
             .scrollContentBackground(.hidden)
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $showSend) { SendLockSheet(friend: f) }
-            .sheet(isPresented: $showPartner) { NavigationStack { PartnerSetupView(friendId: f.id) } }
+            .sheet(isPresented: $showSend) { SendLockSheet(target: f.profile, groupId: nil) }
+            .sheet(isPresented: $showPermission) { NavigationStack { PermissionSetupView(friendId: f.id) } }
             .confirmationDialog("Remove \(f.profile.displayName)?", isPresented: $confirmRemove, titleVisibility: .visible) {
                 Button("Remove", role: .destructive) {
                     model.run { try await model.backend.removeFriend(f.id) }
                     dismiss()
                 }
             } message: { Text("Any lock between you ends.") }
-            .confirmationDialog("Unpair from \(f.profile.displayName)?", isPresented: $confirmUnpair, titleVisibility: .visible) {
-                Button("Unpair", role: .destructive) { model.run { try await model.backend.setPartnership(with: f.id, agree: false, choseApps: false) } }
-            } message: { Text("They get told. Locks between you end.") }
+            .confirmationDialog("Take it back?", isPresented: $confirmWithdraw, titleVisibility: .visible) {
+                Button("Take it back", role: .destructive) { model.run { try await model.backend.setPermission(for: f.id, allow: false, choseApps: false) } }
+            } message: { Text("\(f.profile.displayName) can't lock you anymore. A lock on you now ends. They get told.") }
             .confirmationDialog("What's wrong?", isPresented: $showReport, titleVisibility: .visible) {
                 ForEach(["Harassment", "Spam", "Pretending to be someone", "Something else"], id: \.self) { reason in
                     Button(reason) {
@@ -62,41 +61,47 @@ struct FriendDetailView: View {
 
     @ViewBuilder private func lockSection(_ f: Friend) -> some View {
         if let b = model.blockFromMe(to: f.id) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("\(f.profile.displayName) is locked").font(Theme.title)
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    Text(b.duration == .untilUnlocked ? "Until you unlock" : "\(TimeText.clock(b.remaining(at: ctx.date))) left")
-                        .font(Theme.time).foregroundStyle(Theme.latch)
-                        .accessibilityLabel("\(TimeText.words(b.remaining(at: ctx.date))) left")
-                }
-                if let ask = model.pendingRequest(for: b.id) {
-                    Text("\(f.profile.displayName) asked to unlock \(ask.ask.label).").foregroundStyle(Theme.slate)
-                }
-                Button("Unlock") { model.run { try await model.backend.endBlock(b.id) } }
-                    .buttonStyle(QuietButtonStyle())
-            }
+            LockedByMeBlock(block: b, name: f.profile.displayName)
         } else if let b = model.blockOnMe, b.fromId == f.id {
             Text("\(f.profile.displayName) has you locked.").foregroundStyle(Theme.slate)
-        } else {
+        } else if f.canLock {
             Button("Lock \(f.profile.displayName)…") { showSend = true }
                 .buttonStyle(PrimaryButtonStyle())
+        } else {
+            Text("\(f.profile.displayName) hasn't said you can lock them. Ask them to turn it on.")
+                .foregroundStyle(Theme.slate)
         }
     }
 
-    @ViewBuilder private func partnerSection(_ f: Friend) -> some View {
-        let p = f.partnership
-        if f.isPartner {
-            Label("You're partners", systemImage: "link").foregroundStyle(Theme.moss)
-            Button("Change apps \(f.profile.displayName) can lock") { showPartner = true }
-            Button("Unpair", role: .destructive) { confirmUnpair = true }
-        } else if let p, p.iAgreed {
-            Text("Waiting on \(f.profile.displayName) to say yes.").foregroundStyle(Theme.slate)
-            Button("Cancel", role: .destructive) { confirmUnpair = true }
-        } else if let p, p.theyAgreed {
-            Text("\(f.profile.displayName) wants to be partners.").foregroundStyle(Theme.ink)
-            Button("Set it up") { showPartner = true }
+    @ViewBuilder private func permissionSection(_ f: Friend) -> some View {
+        if f.canLockMe {
+            Label("\(f.profile.displayName) can lock you", systemImage: "checkmark").foregroundStyle(Theme.moss)
+            Button("Change apps") { showPermission = true }
+            Button("Take it back", role: .destructive) { confirmWithdraw = true }
         } else {
-            Button("Become partners…") { showPartner = true }
+            Button("Let \(f.profile.displayName) lock you…") { showPermission = true }
+        }
+    }
+}
+
+/// A running lock I put on someone: countdown, any ask from them, unlock.
+struct LockedByMeBlock: View {
+    @Environment(AppModel.self) private var model
+    let block: Block
+    let name: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("\(name) is locked").font(Theme.title)
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                Text(block.duration == .untilUnlocked ? "Until you unlock" : "\(TimeText.clock(block.remaining(at: ctx.date))) left")
+                    .font(Theme.time).foregroundStyle(Theme.latch)
+                    .accessibilityLabel(block.duration == .untilUnlocked ? "Until you unlock" : "\(TimeText.words(block.remaining(at: ctx.date))) left")
+            }
+            if let ask = model.pendingRequest(for: block.id) {
+                Text("\(name) asked to unlock \(ask.ask.label).").foregroundStyle(Theme.slate)
+            }
+            Button("Unlock") { model.run { try await model.backend.endBlock(block.id) } }
+                .buttonStyle(QuietButtonStyle())
         }
     }
 }
@@ -104,7 +109,8 @@ struct FriendDetailView: View {
 struct SendLockSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    let friend: Friend
+    let target: UserProfile
+    let groupId: String?
     @State private var minutes = 30
     @State private var untilUnlocked = false
     @State private var message = ""
@@ -114,15 +120,13 @@ struct SendLockSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { 
+                Section {
                     Picker("How long", selection: $minutes) {
                         ForEach(BlockRules.allowedMinutes, id: \.self) { Text($0 == 60 ? "1 hr" : "\($0) min").tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .disabled(untilUnlocked)
-                    if friend.isPartner {
-                        Toggle("Until I unlock it", isOn: $untilUnlocked)
-                    }
+                    Toggle("Until I unlock it", isOn: $untilUnlocked)
                 } header: { Text("How long") } footer: {
                     if untilUnlocked { Text("Stays on until you unlock it. Ends by itself after \(BlockRules.untilUnlockedSafetyHours) hours.") }
                 }
@@ -133,9 +137,9 @@ struct SendLockSheet: View {
                 } footer: { Text("\(message.count)/\(BlockRules.messageMaxLength)") }
 
                 Section {
-                    HoldToLock(title: "Hold to lock \(friend.profile.displayName)") {
+                    HoldToLock(title: "Hold to lock \(target.displayName)") {
                         Task {
-                            let ok = await model.attempt { try await model.backend.sendBlock(to: friend.id, duration: duration, message: message) }
+                            let ok = await model.attempt { try await model.backend.sendBlock(to: target.id, duration: duration, message: message, groupId: groupId) }
                             try? await Task.sleep(for: .milliseconds(ok ? 700 : 200))
                             if ok { dismiss() }
                         }
@@ -143,10 +147,10 @@ struct SendLockSheet: View {
                     .listRowInsets(.init())
                     .listRowBackground(Color.clear)
                 } footer: {
-                    Text("Locks only the apps \(friend.profile.displayName) picked. They can end it for an emergency, twice a day.")
+                    Text("Locks only the apps \(target.displayName) picked for you. They can end it for an emergency, twice a day.")
                 }
             }
-            .navigationTitle("Lock \(friend.profile.displayName)")
+            .navigationTitle("Lock \(target.displayName)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Cancel") { dismiss() } }
         }
@@ -154,7 +158,8 @@ struct SendLockSheet: View {
     }
 }
 
-struct PartnerSetupView: View {
+/// "Let them lock me": pick apps, say yes once.
+struct PermissionSetupView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let friendId: String
@@ -163,7 +168,7 @@ struct PartnerSetupView: View {
 
     var body: some View {
         if let f = model.friend(friendId) {
-            let scope = SelectionScope.partner(f.id)
+            let scope = SelectionScope.blocker(f.id)
             Form {
                 Section {
                     Text("Pick the apps \(f.profile.displayName) can lock on your phone. They stay on your phone. We never see which ones.")
@@ -177,27 +182,27 @@ struct PartnerSetupView: View {
 
                 Section {
                     Toggle("\(f.profile.displayName) can lock these apps right away, with no asking.", isOn: $consent)
-                    Text("You can still ask them to unlock, use an emergency unblock (2 a day), turn blocking off, or unpair. They're told when you do.")
+                    Text("You can still ask them to unlock, use an emergency unblock (2 a day), turn blocking off, or take this back. They're told when you do.")
                         .font(.footnote).foregroundStyle(Theme.slate)
                 } header: { Text("2. Say yes") }
 
                 Section {
-                    Button("Agree") {
+                    Button("Say yes") {
                         Task {
-                            if await model.attempt({ try await model.backend.setPartnership(with: f.id, agree: true, choseApps: count > 0) }) { dismiss() }
+                            if await model.attempt({ try await model.backend.setPermission(for: f.id, allow: true, choseApps: count > 0) }) { dismiss() }
                         }
                     }
                     .buttonStyle(PrimaryButtonStyle())
                     .disabled(!consent || count == 0)
                     .listRowInsets(.init()).listRowBackground(Color.clear)
-                } footer: { Text("Needs both of you to say yes.") }
+                } footer: { Text("It only goes one way. \(f.profile.displayName) decides separately if you can lock them.") }
             }
-            .navigationTitle("Partner with \(f.profile.displayName)")
+            .navigationTitle("Let \(f.profile.displayName) lock you")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Cancel") { dismiss() } }
             .onAppear {
                 count = model.blocking.selectionCount(for: scope)
-                consent = f.partnership?.iAgreed == true
+                consent = f.canLockMe
             }
         }
     }

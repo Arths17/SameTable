@@ -1,4 +1,4 @@
-// Same numbers and checks as BestieLock/Domain/BlockRules.swift. Change both together.
+// Same numbers and checks as BestieLock/Domain/BlockRules.swift (the Offlimits app). Change both together.
 export const ALLOWED_MINUTES = [15, 30, 60];
 export const UNTIL_UNLOCKED_HOURS = 12;
 export const EMERGENCY_PER_DAY = 2;
@@ -10,19 +10,24 @@ export class RuleError extends Error {
   }
 }
 
+export const GROUP_NAME_MAX = 30;
+export const GROUP_MAX_MEMBERS = 12;
+
 export interface SendCheck {
   senderId: string; targetId: string;
-  areFriends: boolean; isPartner: boolean;
+  areFriendsOrGroupmates: boolean;
+  /** The target said the sender may lock them (directly, or inside the group used). */
+  isAllowed: boolean;
   minutes?: number; untilUnlocked?: boolean; message?: string;
   targetHasLiveBlock: boolean; targetAcceptsBlocks: boolean;
 }
 
 export function validateSend(c: SendCheck): { expiresInMs: number } {
   if (c.senderId === c.targetId) throw new RuleError("invalid-argument", "You can't lock yourself here.");
-  if (!c.areFriends) throw new RuleError("permission-denied", "You two aren't friends yet.");
+  if (!c.areFriendsOrGroupmates) throw new RuleError("permission-denied", "You two aren't friends yet.");
+  if (!c.isAllowed) throw new RuleError("permission-denied", "They haven't said you can lock them.");
   let expiresInMs: number;
   if (c.untilUnlocked) {
-    if (!c.isPartner) throw new RuleError("permission-denied", "Only your partner can do that.");
     expiresInMs = UNTIL_UNLOCKED_HOURS * 3600_000;
   } else {
     if (c.minutes === undefined || !ALLOWED_MINUTES.includes(c.minutes)) throw new RuleError("invalid-argument", "Pick 15, 30 or 60 minutes.");

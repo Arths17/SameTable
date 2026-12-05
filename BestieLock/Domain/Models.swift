@@ -12,28 +12,41 @@ nonisolated enum FriendshipState: String, Codable, Sendable {
     case incomingRequest, outgoingRequest, accepted
 }
 
-/// Partnership between me and one friend. Both sides must agree before either can block instantly.
-nonisolated struct Partnership: Codable, Hashable, Sendable {
-    var iAgreed: Bool
-    var theyAgreed: Bool
-    /// Whether each side has chosen at least one app. The apps themselves never leave the device.
+/// Who may lock whom between two friends. Each side decides only about themselves.
+/// The apps themselves never leave the device; only "I picked some" is shared.
+nonisolated struct Permission: Codable, Hashable, Sendable {
+    /// I said they may lock me.
+    var iAllowThem: Bool
+    /// They said I may lock them.
+    var theyAllowMe: Bool
     var iChoseApps: Bool
     var theyChoseApps: Bool
-
-    var isActive: Bool { iAgreed && theyAgreed }
 }
 
 nonisolated struct Friend: Identifiable, Codable, Hashable, Sendable {
     var profile: UserProfile
     var state: FriendshipState
     var muted: Bool = false
-    var partnership: Partnership? = nil
+    var permission: Permission? = nil
 
     var id: String { profile.id }
-    var isPartner: Bool { partnership?.isActive == true }
+    /// I can lock them (they said yes).
+    var canLock: Bool { permission?.theyAllowMe == true }
+    /// They can lock me (I said yes).
+    var canLockMe: Bool { permission?.iAllowThem == true }
 }
 
-// MARK: - Blocks
+/// A group of friends. In a group, each member picks who in it may lock them.
+nonisolated struct FriendGroup: Identifiable, Codable, Hashable, Sendable {
+    let id: String
+    var name: String
+    var members: [UserProfile]           // everyone who joined, me included
+    var invited: [UserProfile]           // asked, not joined yet
+    var iAmInvited: Bool = false         // I'm the one being asked
+    var iAllow: Set<String> = []         // members who may lock me
+    var allowMe: Set<String> = []        // members who said I may lock them
+    var iChoseApps: Bool = false
+}
 
 nonisolated enum BlockDuration: Codable, Hashable, Sendable {
     case minutes(Int)
@@ -55,7 +68,7 @@ nonisolated enum EndReason: String, Codable, Sendable {
     case emergency
     case turnedOff
     case requestApproved
-    case unpaired
+    case withdrawn
 
     var label: String {
         switch self {
@@ -64,7 +77,7 @@ nonisolated enum EndReason: String, Codable, Sendable {
         case .emergency: return "emergency unblock"
         case .turnedOff: return "blocking turned off"
         case .requestApproved: return "unlock request approved"
-        case .unpaired: return "unpaired"
+        case .withdrawn: return "permission taken back"
         }
     }
 }
@@ -74,8 +87,8 @@ nonisolated struct Block: Identifiable, Codable, Hashable, Sendable {
     let fromId: String
     let toId: String
     let duration: BlockDuration
-    /// True when the sender is the receiver's agreed partner at send time.
-    let isPartnerBlock: Bool
+    /// Set when the lock came through a group, so the right apps are used on the phone.
+    let groupId: String?
     let startedAt: Date
     /// Always set. For `.untilUnlocked` this is the 12 hour safety expiry.
     var expiresAt: Date
@@ -125,7 +138,7 @@ nonisolated enum ActivityKind: String, Codable, Sendable {
     case blockingTurnedOff
     case blockingTurnedOn
     case screenTimeRevoked
-    case unpaired
+    case withdrew
 }
 
 nonisolated struct Activity: Identifiable, Codable, Hashable, Sendable {
@@ -141,10 +154,13 @@ nonisolated struct Activity: Identifiable, Codable, Hashable, Sendable {
 nonisolated struct Snapshot: Sendable {
     var me: UserProfile?
     var friends: [Friend] = []
+    var groups: [FriendGroup] = []
     var blocks: [Block] = []            // blocks involving me, newest first
     var requests: [UnblockRequest] = [] // unblock requests involving me
     var activity: [Activity] = []       // events from partners about me
     var emergencyUsedToday: Int = 0
     var blockingEnabled: Bool = true
     var inviteCode: String = ""
+    /// False until the first answer about blocks has arrived. Until then the phone must not drop a shield it can't judge.
+    var blocksLoaded: Bool = false
 }

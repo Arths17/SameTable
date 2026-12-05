@@ -2,16 +2,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { validateSend, validateEmergency, cleanUsername, dayKey, RuleError } from "./rules";
 
-const base = { senderId: "a", targetId: "b", areFriends: true, isPartner: false, minutes: 30,
+const base = { senderId: "a", targetId: "b", areFriendsOrGroupmates: true, isAllowed: true, minutes: 30,
   targetHasLiveBlock: false, targetAcceptsBlocks: true };
 
 test("30 min between friends is fine", () => assert.equal(validateSend(base).expiresInMs, 30 * 60_000));
 test("45 min is rejected", () => assert.throws(() => validateSend({ ...base, minutes: 45 }), RuleError));
-test("120 min rejected even for partners", () => assert.throws(() => validateSend({ ...base, isPartner: true, minutes: 120 }), RuleError));
-test("non-friends can't block", () => assert.throws(() => validateSend({ ...base, areFriends: false }), /friends/));
-test("until-unlocked needs a partner", () => assert.throws(() => validateSend({ ...base, minutes: undefined, untilUnlocked: true }), /partner/));
-test("partner until-unlocked expires in 12h", () =>
-  assert.equal(validateSend({ ...base, isPartner: true, minutes: undefined, untilUnlocked: true }).expiresInMs, 12 * 3600_000));
+test("120 min rejected", () => assert.throws(() => validateSend({ ...base, minutes: 120 }), RuleError));
+test("non-friends can't block", () => assert.throws(() => validateSend({ ...base, areFriendsOrGroupmates: false }), /friends/));
+test("nothing without the target's yes", () => {
+  assert.throws(() => validateSend({ ...base, isAllowed: false }), /said you can/);
+  assert.throws(() => validateSend({ ...base, isAllowed: false, minutes: undefined, untilUnlocked: true }), /said you can/);
+});
+test("until-unlocked expires in 12h", () =>
+  assert.equal(validateSend({ ...base, minutes: undefined, untilUnlocked: true }).expiresInMs, 12 * 3600_000));
 test("one active block per person", () => assert.throws(() => validateSend({ ...base, targetHasLiveBlock: true }), /already/));
 test("blocking turned off", () => assert.throws(() => validateSend({ ...base, targetAcceptsBlocks: false }), /not taking/));
 test("message cap", () => assert.throws(() => validateSend({ ...base, message: "x".repeat(81) }), /under/));

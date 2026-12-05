@@ -1,4 +1,4 @@
-# BestieLock research (5 Dec 2026)
+# Offlimits research (5 Dec 2026)
 
 Method: web searches, mostly Apple's docs and Apple Developer Forums, plus Firebase's docs. Where only forum posts back a claim, it is marked **(forum)**. Nothing here has been tested on a device. Treat every "reliable" claim as unproven until it works on a real iPhone.
 
@@ -29,7 +29,7 @@ Options:
 5. **`DeviceActivitySchedule` as a remote trigger:** can't be triggered remotely, so no.
 6. **Location push extension / PushKit:** wrong category for this app, and risky in review. Not used.
 
-**Decision:** build 1+3+4 and treat 1 as an experiment. If the NSE cannot apply the shield, the app falls back to what you described: the blocked person taps once to accept, then only the partner can unblock. The code is structured so the switch is one flag (`RemoteApplyMode`).
+**Decision (updated):** every lock needs the blocked person's one-time yes first (per person, or per group member). Build 1+3+4 and treat 1 as an experiment. If the NSE cannot apply the shield, the app falls back to what you described: the blocked person taps once to accept, then only the partner can unblock. The code is structured so the switch is one flag (`RemoteApplyMode`).
 
 Known failure case: if the blocked person turns off notifications and force-quits the app, nothing remote can reach them. That's acceptable. It is also a reason users can always turn blocking off.
 
@@ -38,7 +38,7 @@ Known failure case: if the blocked person turns off notifications and force-quit
 - Swift Package Manager is the supported install. Modules: FirebaseAuth, FirebaseFirestore, FirebaseMessaging, FirebaseFunctions ([iOS setup](https://firebase.google.com/docs/ios/setup)).
 - **Plans** ([pricing plans](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans)): Auth, Firestore (free quota) and FCM are available on the free Spark plan. **Cloud Functions need the Blaze (pay-as-you-go) plan.** Blaze has free monthly quota but requires a billing account. *This costs money potentially, so I won't enable or deploy it without you saying so.* Functions are used for the server-side rules (daily limits, friend checks, push sending).
 - **Push to iOS** needs an APNs authentication key from your paid Apple account, uploaded under Project settings, Cloud Messaging ([phone auth guide](https://firebase.google.com/docs/auth/ios/phone-auth) shows the same APNs steps). Not possible on a Personal Team.
-- Sign in with Apple: needs the paid account for the capability, and the Apple provider turned on in Firebase Auth. On the free team, the app uses development-only sign-in (Firebase anonymous auth or email/password), compiled out of Release.
+- Sign-in: **email and password** (enabled on project offlimits-ed459). It works on the free Personal Team and needs no Apple capability. Sign in with Apple is not offered, so guideline 4.8 doesn't apply (it only applies when a third-party or social login is offered). Password reset by email is built in.
 - Firestore Security Rules enforce who can read and write what. Anything the client can't be trusted with (counting emergency unblocks, creating blocks) goes through callable Functions, and the rules deny direct client writes to those collections.
 
 ## 4. App Store review

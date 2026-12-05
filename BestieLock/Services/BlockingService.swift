@@ -10,27 +10,6 @@ enum BlockingAuthorization: Equatable {
     case unavailable
 }
 
-enum SelectionScope: Hashable, Codable {
-    case friends
-    case partner(String)
-
-    var key: String {
-        switch self {
-        case .friends: return "friends"
-        case .partner(let id): return "partner-\(id)"
-        }
-    }
-}
-
-/// What the device needs to know to put a block up. No app tokens: those stay inside the service.
-struct AppliedBlock: Equatable, Codable {
-    let blockId: String
-    let scope: SelectionScope
-    let senderName: String
-    let expiresAt: Date
-    let message: String?
-}
-
 protocol BlockingService: AnyObject {
     var authorization: BlockingAuthorization { get }
     /// Re-reads the real state. Call on every foreground. Returns true if it just got worse (approved to not approved).
