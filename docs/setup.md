@@ -6,7 +6,7 @@ I don't edit the Xcode project file. Everything below is what only you can do.
 ## Already done (by me, on Firebase project `offlimits-ed459`)
 - Firebase CLI linked to the project (`.firebaserc`).
 - Email/password sign-in turned on (`firebase deploy --only auth`).
-- iOS app registered in Firebase: **Offlimits (temporary bundle ID)**, bundle ID `devplaceholder.LAUY0BHV.BestieLock`, app ID `1:568303234319:ios:37284ee92a163b91c1e27a`.
+- iOS app registered in Firebase: **Offlimits (temporary bundle ID)** (you also registered the real one, see part 2.4), bundle ID `devplaceholder.LAUY0BHV.BestieLock`, app ID `1:568303234319:ios:37284ee92a163b91c1e27a`.
 - `GoogleService-Info.plist` downloaded into `BestieLock/`. It is git-ignored. It's in the synced folder, so Xcode bundles it by itself.
 - Nothing else deployed: no Firestore database, no rules, no functions. See part 2.
 
@@ -46,7 +46,7 @@ I stopped before these because they are permanent or may cost money. Say go on e
    npm --prefix functions install
    firebase deploy --only functions
    ```
-4. **Real bundle ID** (when the paid team is active, part 3): Console > Project settings > Add app > iOS > `com.atharvranjan.offlimits`. Download its `GoogleService-Info.plist` and replace the one in `BestieLock/`. (I can do this with the CLI too.) The temporary app can stay or be deleted.
+4. **Real bundle ID.** Already registered in Firebase (app ID `1:568303234319:ios:8b2b3c37f282ff6ac1e27a`), and its plist is saved in the project root as `GoogleService-Info.plist`. The root copy is **not** bundled, on purpose: a plist must match the app's bundle ID, and the app still uses the temporary one. **On the day you switch the bundle ID (part 3.2), replace `BestieLock/GoogleService-Info.plist` with the root copy.** If the two don't match, Firebase sign-in fails at launch. The temporary Firebase app can then be deleted.
 5. **Push key:** Console > Project settings > Cloud Messaging > Apple app configuration > upload the APNs key (`.p8`) from part 3. Keep the `.p8` file out of Git and don't paste it into chat.
 6. **Contact email:** replace `support@offlimits.example` in `AppConfig.swift` with a real inbox. App Review wants it for a user-to-user app.
 
