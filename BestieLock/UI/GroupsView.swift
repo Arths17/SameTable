@@ -93,6 +93,7 @@ struct GroupDetailView: View {
     let groupId: String
     @State private var count = 0
     @State private var lockTarget: UserProfile?
+    @State private var confirmAllow: UserProfile?
     @State private var confirmLeave = false
 
     var body: some View {
@@ -119,7 +120,7 @@ struct GroupDetailView: View {
                             .accessibilityElement(children: .combine)
                     }
                 } header: { Label2("People") } footer: {
-                    Text("The switch is your yes: that person can lock you, right away. The lock button shows when they said yes to you.")
+                    Text("The switch is your yes: that person can lock you right away, for any length of time or with no end. The lock button shows when they said yes to you.")
                 }
 
                 Section { Button("Leave group", role: .destructive) { confirmLeave = true } }
@@ -128,6 +129,15 @@ struct GroupDetailView: View {
             .navigationTitle(g.name)
             .onAppear { count = model.blocking.selectionCount(for: scope) }
             .sheet(item: $lockTarget) { SendLockSheet(target: $0, groupId: g.id) }
+            .confirmationDialog("Let \(confirmAllow?.displayName ?? "them") lock you?", isPresented: Binding(get: { confirmAllow != nil }, set: { if !$0 { confirmAllow = nil } }), titleVisibility: .visible) {
+                Button("Say yes") {
+                    if let m = confirmAllow { model.run { try await model.backend.setGroupPermission(groupId: g.id, memberId: m.id, allow: true, choseApps: count > 0) } }
+                    confirmAllow = nil
+                }
+                Button("Cancel", role: .cancel) { confirmAllow = nil }
+            } message: {
+                Text("They can lock you right away, for any length of time, or with no end at all (until they unlock you). You can ask for a break or a full unlock, use 2 emergency unblocks a day, turn blocking off, or take this back. They're told when you do.")
+            }
             .confirmationDialog("Leave \(g.name)?", isPresented: $confirmLeave, titleVisibility: .visible) {
                 Button("Leave", role: .destructive) { model.run { try await model.backend.leaveGroup(g.id) }; dismiss() }
             } message: { Text("Locks through this group end.") }
@@ -139,7 +149,10 @@ struct GroupDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: Binding(
                 get: { g.iAllow.contains(m.id) },
-                set: { on in model.run { try await model.backend.setGroupPermission(groupId: g.id, memberId: m.id, allow: on, choseApps: count > 0) } }
+                set: { on in
+                    if on { confirmAllow = m }      // saying yes needs a clear "I understand"
+                    else { model.run { try await model.backend.setGroupPermission(groupId: g.id, memberId: m.id, allow: false, choseApps: count > 0) } }
+                }
             )) {
                 VStack(alignment: .leading) {
                     Text(m.displayName).font(Theme.body.weight(.semibold))

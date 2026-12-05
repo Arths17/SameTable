@@ -79,7 +79,7 @@ struct LockedBanner: View {
         let sender = model.name(of: block.fromId)
         VStack(alignment: .leading, spacing: 2) {
             Text("\(sender) locked you").font(.body.weight(.bold))
-            Text(block.isPaused(at: model.now) ? "Paused for now" : "\(TimeText.words(block.remaining(at: model.now))) left")
+            Text(block.isPaused(at: model.now) ? "On a break" : block.leftText(at: model.now))
                 .font(.subheadline)
         }
         .foregroundStyle(Theme.onLatch)
@@ -94,8 +94,8 @@ struct FriendRow: View {
     let friend: Friend
 
     var status: String {
-        if let b = model.blockFromMe(to: friend.id) { return "Locked by you · \(TimeText.words(b.remaining(at: model.now))) left" }
-        if let b = model.blockOnMe, b.fromId == friend.id { return "Locked you · \(TimeText.words(b.remaining(at: model.now))) left" }
+        if let b = model.blockFromMe(to: friend.id) { return "Locked by you · \(b.leftText(at: model.now))" }
+        if let b = model.blockOnMe, b.fromId == friend.id { return "Locked you · \(b.leftText(at: model.now))" }
         var parts: [String] = []
         if friend.canLock && friend.canLockMe { parts.append("Partners") }
         else if friend.canLock { parts.append("You can lock them") }
@@ -125,7 +125,8 @@ struct UnlockAskRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("\(model.name(of: request.fromId)) wants out").font(Theme.body.weight(.semibold))
-            Text("Unlock \(request.ask.label)").foregroundStyle(Theme.slate)
+            Text("Asked for \(request.ask.label)").foregroundStyle(Theme.slate)
+            if let m = request.message { Text("“\(m)”").italic().foregroundStyle(Theme.ink) }
             HStack {
                 Button("Not now") { model.run { try await model.backend.respondToUnblockRequest(request.id, approve: false) } }
                     .buttonStyle(QuietButtonStyle())

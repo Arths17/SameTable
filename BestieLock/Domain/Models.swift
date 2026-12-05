@@ -54,9 +54,18 @@ nonisolated enum BlockDuration: Codable, Hashable, Sendable {
 
     var label: String {
         switch self {
-        case .minutes(let m): return m == 60 ? "1 hour" : "\(m) min"
-        case .untilUnlocked: return "until I unlock it"
+        case .minutes(let m): return TimeLabel.minutes(m)
+        case .untilUnlocked: return "until unlocked"
         }
+    }
+}
+
+nonisolated enum TimeLabel {
+    /// 5 -> "5 min", 60 -> "1 h", 90 -> "1 h 30 min", 2880 -> "2 days".
+    static func minutes(_ m: Int) -> String {
+        if m >= 1440 && m % 1440 == 0 { return m == 1440 ? "1 day" : "\(m / 1440) days" }
+        if m >= 60 { return m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min" }
+        return "\(m) min"
     }
 }
 
@@ -100,6 +109,7 @@ nonisolated struct Block: Identifiable, Codable, Hashable, Sendable {
     var pausedUntil: Date? = nil   // = pausedAt (server time) + pauseMinutes
 
     /// Still running its course (it may be paused right now).
+    var isIndefinite: Bool { duration == .untilUnlocked }
     func isRunning(at now: Date) -> Bool { status == .active && now < expiresAt }
     func isPaused(at now: Date) -> Bool { isRunning(at: now) && (pausedUntil ?? .distantPast) > now }
     /// Shields should be up right now.
@@ -113,8 +123,8 @@ nonisolated enum UnblockAsk: Codable, Hashable, Sendable {
 
     var label: String {
         switch self {
-        case .minutes(let m): return "\(m) min"
-        case .indefinitely: return "for good"
+        case .minutes(let m): return "a \(TimeLabel.minutes(m)) break"
+        case .indefinitely: return "a full unlock"
         }
     }
 }
@@ -127,6 +137,8 @@ nonisolated struct UnblockRequest: Identifiable, Codable, Hashable, Sendable {
     let fromId: String   // the blocked person
     let toId: String     // the partner who blocked
     let ask: UnblockAsk
+    /// A short note from the locked person ("exam is over at 3").
+    let message: String?
     var status: RequestStatus
     let createdAt: Date
 }

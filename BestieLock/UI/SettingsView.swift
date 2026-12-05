@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmOff = false
+    @State private var deletePassword = ""
     @State private var confirmDelete = false
 
     var body: some View {
@@ -52,9 +53,15 @@ struct SettingsView: View {
                 .confirmationDialog("Turn blocking off?", isPresented: $confirmOff, titleVisibility: .visible) {
             Button("Turn off", role: .destructive) { model.run { try await model.backend.setBlockingEnabled(false) } }
         } message: { Text("Any lock on you ends now. Whoever locked you is told.") }
-        .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete everything", role: .destructive) { model.deleteAccount() }
-        } message: { Text("Your profile, friends and history are removed. This can't be undone.") }
+        .alert("Delete your account?", isPresented: $confirmDelete) {
+            SecureField("Your password", text: $deletePassword)
+            Button("Delete everything", role: .destructive) {
+                let pw = deletePassword
+                deletePassword = ""
+                Task { _ = await model.deleteAccount(password: pw) }
+            }
+            Button("Cancel", role: .cancel) { deletePassword = "" }
+        } message: { Text("Your profile, friends and history are removed. This can't be undone. Type your password to confirm.") }
     }
 
     private var authText: String {

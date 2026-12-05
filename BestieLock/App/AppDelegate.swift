@@ -3,6 +3,12 @@ import UserNotifications
 #if canImport(FirebaseCore)
 import FirebaseCore
 #endif
+#if canImport(FirebaseAuth)
+import FirebaseAuth
+#endif
+#if canImport(FirebaseFirestore)
+import FirebaseFirestore
+#endif
 #if canImport(FirebaseMessaging)
 import FirebaseMessaging
 #endif

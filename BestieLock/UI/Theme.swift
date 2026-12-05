@@ -63,6 +63,13 @@ struct QuietButtonStyle: ButtonStyle {
     }
 }
 
+extension Block {
+    /// "22 min left", or "no end time" for a lock that stays on until the locker unlocks it.
+    func leftText(at now: Date) -> String {
+        isIndefinite ? "no end time" : "\(TimeText.words(remaining(at: now))) left"
+    }
+}
+
 enum TimeText {
     static func clock(_ seconds: TimeInterval) -> String {
         let s = Int(seconds.rounded(.up))

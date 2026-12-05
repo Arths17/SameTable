@@ -34,7 +34,7 @@ struct SignInView: View {
                         .textContentType(.emailAddress).keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField("Password (6+ characters)", text: $password)
-                        .textContentType(creating ? .newPassword : .password)
+                        .textContentType(.password)   // not .newPassword: iOS then covers the screen with a "Use Strong Password?" sheet that blocks sign-up
                         .padding(12)
                         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.rule, lineWidth: 1.5))
 

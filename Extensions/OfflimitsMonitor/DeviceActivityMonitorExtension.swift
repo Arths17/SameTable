@@ -16,6 +16,20 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
         }
     }
 
+    /// iOS calls this a set time before a window closes. We use it to deliver ends/breaks shorter than iOS's 15 minute minimum:
+    /// the window is 15 minutes long and the warning fires when the short time is up.
+    override func intervalWillEndWarning(for activity: DeviceActivityName) {
+        super.intervalWillEndWarning(for: activity)
+        let id = activity.rawValue
+        if id.hasPrefix("block-") {
+            ShieldController.lower()
+        } else if id.hasPrefix("resume-"), let block = SharedStore.activeBlock, block.expiresAt > .now, SharedStore.blockingEnabled {
+            var live = block
+            live.pausedUntil = nil
+            ShieldController.raise(live)
+        }
+    }
+
     override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
         let id = activity.rawValue
@@ -24,7 +38,9 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
         } else if id.hasPrefix("resume-") {
             // A pause ended. Put the shield back if the block is still going.
             if let block = SharedStore.activeBlock, block.expiresAt > .now, SharedStore.blockingEnabled {
-                ShieldController.raise(block)
+                var live = block
+                live.pausedUntil = nil
+                ShieldController.raise(live)
             }
         }
         ShieldController.expireIfNeeded()

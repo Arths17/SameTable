@@ -32,6 +32,7 @@ struct BestieLockApp: App {
         #if canImport(FirebaseCore) && canImport(FirebaseAuth) && canImport(FirebaseFirestore)
         // FirebaseApp.configure() runs in AppDelegate, which is created before this scene, but be safe:
         if FirebaseApp.app() == nil { FirebaseApp.configure() }
+        FirebaseBackend.useEmulatorIfAsked()
         let backend = FirebaseBackend()
         AppDelegate.onPushToken = { [weak backend] in backend?.registerDevice(token: $0) }
         return backend

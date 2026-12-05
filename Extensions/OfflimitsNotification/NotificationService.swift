@@ -32,12 +32,12 @@ final class NotificationService: UNNotificationServiceExtension {
     }
 
     private func handleBlock(_ info: [AnyHashable: Any]) {
-        // Respect the user's own switch, and never trust a push for more than the 12h hard cap.
+        // Respect the user's own switch. A lock with no end is sent with expiresAt "never".
         guard !SharedConfig.tapToAccept, SharedStore.blockingEnabled,
               AuthorizationCenter.shared.authorizationStatus == .approved,
               let blockId = info["blockId"] as? String, let fromId = info["fromId"] as? String,
-              let ms = (info["expiresAt"] as? String).flatMap(Double.init) else { return }
-        let expires = min(Date(timeIntervalSince1970: ms / 1000), Date.now.addingTimeInterval(SharedConfig.hardCapSeconds))
+              let raw = info["expiresAt"] as? String else { return }
+        let expires: Date = raw == "never" ? .distantFuture : (Double(raw).map { Date(timeIntervalSince1970: $0 / 1000) } ?? .now)
         let groupId = (info["groupId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         let block = AppliedBlock(blockId: blockId, scope: groupId.map { .group($0) } ?? .blocker(fromId),
                                  senderName: info["fromName"] as? String ?? "A friend", expiresAt: expires,

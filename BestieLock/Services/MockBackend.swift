@@ -70,7 +70,7 @@ final class MockBackend: BackendService {
     }
 
     func signOut() { isSignedIn = false; s = Snapshot(); push() }
-    func deleteAccount() async throws { signOut() }
+    func deleteAccount(password: String) async throws { signOut() }
 
     // MARK: Friends
 
@@ -204,12 +204,20 @@ final class MockBackend: BackendService {
         push()
     }
 
-    func requestUnblock(blockId: String, ask: UnblockAsk) async throws {
+    func requestUnblock(blockId: String, ask: UnblockAsk, message: String?) async throws {
         guard let me = s.me, let b = s.blocks.first(where: { $0.id == blockId }),
               b.toId == me.id, b.isRunning(at: .now) else { throw BlockRules.Failure.notAllowed }
-        guard !s.requests.contains(where: { $0.blockId == blockId && $0.status == .pending }) else { return }
+        if case .minutes(let m) = ask { try BlockRules.validateBreak(minutes: m) }
+        let note = message?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let note, note.count > BlockRules.messageMaxLength { throw BlockRules.Failure.messageTooLong }
+        // One open ask at a time. A new one is fine after "not now", or once an approved break has run out.
+        if let old = s.requests.first(where: { $0.blockId == blockId }) {
+            let breakOver = old.status == .approved && !(b.isPaused(at: .now))
+            guard old.status == .declined || breakOver else { return }
+            s.requests.removeAll { $0.id == old.id }
+        }
         s.requests.insert(UnblockRequest(id: UUID().uuidString, blockId: blockId, fromId: me.id, toId: b.fromId,
-                                         ask: ask, status: .pending, createdAt: .now), at: 0)
+                                         ask: ask, message: (note?.isEmpty ?? true) ? nil : note, status: .pending, createdAt: .now), at: 0)
         push()
     }
 

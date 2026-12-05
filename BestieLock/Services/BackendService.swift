@@ -14,7 +14,8 @@ protocol BackendService: AnyObject {
     func finishProfile() async throws
     func claimUsername(_ raw: String) async throws
     func signOut()
-    func deleteAccount() async throws
+    /// Needs the password again: Firebase only deletes an account that signed in a moment ago.
+    func deleteAccount(password: String) async throws
 
     // Friends
     func addFriend(usernameOrCode: String) async throws
@@ -33,7 +34,8 @@ protocol BackendService: AnyObject {
 
     // Permission: "they may lock me". Each person decides only about themselves.
     func setPermission(for id: String, allow: Bool, choseApps: Bool) async throws  // allow == false takes it back
-    func requestUnblock(blockId: String, ask: UnblockAsk) async throws
+    /// Ask for a break (a number of minutes) or a full unlock, with an optional short note.
+    func requestUnblock(blockId: String, ask: UnblockAsk, message: String?) async throws
     func respondToUnblockRequest(_ id: String, approve: Bool) async throws
 
     // Groups

@@ -21,8 +21,12 @@ nonisolated struct AppliedBlock: Equatable, Codable, Sendable {
     let blockId: String
     let scope: SelectionScope
     let senderName: String
+    /// `.distantFuture` for a lock that stays on until the locker unlocks it.
     let expiresAt: Date
     let message: String?
+    /// While set and in the future, the lock is on a break and the shield is down. It comes back by itself at this time.
+    var pausedUntil: Date? = nil
+    var isIndefinite: Bool { expiresAt == .distantFuture }
 }
 
 /// Small settings the extensions need, kept in the App Group so every process sees the same values.
@@ -32,6 +36,4 @@ nonisolated enum SharedConfig {
     /// Fallback if instant locking while the app is closed proves unreliable (docs/real-device-tests.md, test 1).
     /// true: a lock only goes up after the blocked person taps once to accept; after that only the blocker can lift it.
     static let tapToAccept = false
-    /// The longest any block may run, whatever a push says. Same as BlockRules.untilUnlockedSafetyHours.
-    static let hardCapSeconds: TimeInterval = 12 * 3600
 }

@@ -62,6 +62,7 @@ nonisolated enum ShieldController {
     @discardableResult
     static func raise(_ block: AppliedBlock, now: Date = .now) -> Bool {
         guard block.expiresAt > now else { lower(); return false }
+        if let until = block.pausedUntil, until > now { return false }      // on a break: no shield yet
         guard let sel = SharedStore.selection(for: block.scope),
               !(sel.applicationTokens.isEmpty && sel.categoryTokens.isEmpty && sel.webDomainTokens.isEmpty) else { return false }
         let s = store
@@ -79,36 +80,64 @@ nonisolated enum ShieldController {
         SharedStore.activeBlock = nil
     }
 
-    /// Asks iOS to wake the Monitor extension at `end` so the shield comes down even if the app is dead.
-    /// iOS needs the schedule to be at least 15 minutes long; our shortest block is exactly that.
+    /// Asks iOS to wake the Monitor extension at the lock's end so the shield comes down even if the app is dead.
+    /// A lock with no end (indefinite) has nothing to schedule: it stays until the locker unlocks it.
+    /// iOS wants a schedule of at least 15 minutes. A shorter lock is scheduled as a 15 minute window and the end is
+    /// delivered through the "will end" warning, which iOS fires a set time before the window closes. (Untested on a device.)
     static func scheduleEnd(for block: AppliedBlock, from start: Date = .now) throws {
         let name = endActivity(block.blockId)
         center.stopMonitoring([name])
-        try center.startMonitoring(name, during: schedule(from: start, to: block.expiresAt))
+        guard !block.isIndefinite else { return }
+        try center.startMonitoring(name, during: schedule(from: start, to: block.expiresAt), events: [:])
     }
 
-    /// Takes the shield down now and asks iOS to put it back at `until` (if the block is still going then).
+    /// Takes the shield down now and arranges for it to come back at `until` (if the lock is still going then),
+    /// even if the app is closed. Breaks can be 5 minutes, which is shorter than iOS's 15 minute minimum, so see `schedule`.
     static func pause(_ block: AppliedBlock, until: Date) throws {
         store.clearAllSettings()
-        SharedStore.activeBlock = block
+        var paused = block
+        paused.pausedUntil = until
+        SharedStore.activeBlock = paused
         let name = resumeActivity(block.blockId)
         center.stopMonitoring([name])
         if until < block.expiresAt { try center.startMonitoring(name, during: schedule(from: .now, to: until)) }
     }
 
-    /// Whole minutes only. The start is rounded down and the end is rounded down, so the shield never
-    /// comes down late (it can come down up to a minute early).
+    /// Whole minutes only. The start is rounded down, and the end is rounded down, so a shield never comes down late
+    /// (a lock can end up to a minute early).
+    ///
+    /// iOS's DeviceActivity schedules must be at least 15 minutes long. For anything shorter we ask for a window of 15
+    /// minutes and set `warningTime` so that `intervalWillEndWarning` fires exactly when the short time is up. The Monitor
+    /// extension treats that warning as the real end. If iOS ignores it, the window's real end (up to 15 minutes later)
+    /// still brings the shield back, and the app and every extension call `resumeIfPauseOver` / `expireIfNeeded` when they run.
     private static func schedule(from start: Date, to end: Date) -> DeviceActivitySchedule {
         let units: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute]
         let cal = Calendar.current
+        let wanted = end.timeIntervalSince(start)
+        if wanted >= 15 * 60 {
+            return DeviceActivitySchedule(intervalStart: cal.dateComponents(units, from: start),
+                                          intervalEnd: cal.dateComponents(units, from: end), repeats: false)
+        }
+        let windowEnd = start.addingTimeInterval(15 * 60)
+        let warning = DateComponents(minute: max(0, Int(((15 * 60) - wanted) / 60)))
         return DeviceActivitySchedule(intervalStart: cal.dateComponents(units, from: start),
-                                      intervalEnd: cal.dateComponents(units, from: end), repeats: false)
+                                      intervalEnd: cal.dateComponents(units, from: windowEnd), repeats: false, warningTime: warning)
+    }
+
+    /// If a break is over and the lock is still on, put the shield back. Called by anything that runs.
+    @discardableResult
+    static func resumeIfPauseOver(now: Date = .now) -> Bool {
+        guard let b = SharedStore.activeBlock, let until = b.pausedUntil, until <= now, b.expiresAt > now,
+              SharedStore.blockingEnabled else { return false }
+        var live = b
+        live.pausedUntil = nil
+        return raise(live, now: now)
     }
 
     /// Safety net, called whenever any of our code runs: if the block is over, take the shield down.
     @discardableResult
     static func expireIfNeeded(now: Date = .now) -> Bool {
-        guard let b = SharedStore.activeBlock, b.expiresAt <= now else { return false }
+        guard let b = SharedStore.activeBlock, !b.isIndefinite, b.expiresAt <= now else { resumeIfPauseOver(now: now); return false }
         lower()
         return true
     }

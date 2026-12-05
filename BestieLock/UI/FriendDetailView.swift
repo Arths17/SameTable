@@ -93,12 +93,13 @@ struct LockedByMeBlock: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("\(name) is locked").font(Theme.title)
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                Text(block.duration == .untilUnlocked ? "Until you unlock" : "\(TimeText.clock(block.remaining(at: ctx.date))) left")
+                Text(block.isIndefinite ? "Until you unlock" : "\(TimeText.clock(block.remaining(at: ctx.date))) left")
                     .font(Theme.time).foregroundStyle(Theme.latch)
-                    .accessibilityLabel(block.duration == .untilUnlocked ? "Until you unlock" : "\(TimeText.words(block.remaining(at: ctx.date))) left")
+                    .accessibilityLabel(block.isIndefinite ? "No end time, until you unlock" : "\(TimeText.words(block.remaining(at: ctx.date))) left")
+                if block.isPaused(at: ctx.date) { Text("On a break").font(.footnote).foregroundStyle(Theme.slate) }
             }
             if let ask = model.pendingRequest(for: block.id) {
-                Text("\(name) asked to unlock \(ask.ask.label).").foregroundStyle(Theme.slate)
+                Text("\(name) asked for \(ask.ask.label)\(ask.message.map { ": “\($0)”" } ?? "").").foregroundStyle(Theme.slate)
             }
             Button("Unlock") { model.run { try await model.backend.endBlock(block.id) } }
                 .buttonStyle(QuietButtonStyle())
@@ -111,24 +112,55 @@ struct SendLockSheet: View {
     @Environment(\.dismiss) private var dismiss
     let target: UserProfile
     let groupId: String?
-    @State private var minutes = 30
-    @State private var untilUnlocked = false
+    private enum Choice: Hashable { case m15, m30, h1, h2, custom, indefinite }
+    @State private var choice: Choice = .m30
+    @State private var customText = "45"
+    @State private var unit = 0               // 0 minutes, 1 hours, 2 days
     @State private var message = ""
 
-    var duration: BlockDuration { untilUnlocked ? .untilUnlocked : .minutes(minutes) }
+    private var customMinutes: Int? {
+        guard let n = Int(customText.trimmingCharacters(in: .whitespaces)), n > 0 else { return nil }
+        let m = n * [1, 60, 1440][unit]
+        return (1...BlockRules.maxLockMinutes).contains(m) ? m : nil
+    }
+    private var duration: BlockDuration? {
+        switch choice {
+        case .m15: return .minutes(15)
+        case .m30: return .minutes(30)
+        case .h1: return .minutes(60)
+        case .h2: return .minutes(120)
+        case .custom: return customMinutes.map { .minutes($0) }
+        case .indefinite: return .untilUnlocked
+        }
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("How long", selection: $minutes) {
-                        ForEach(BlockRules.allowedMinutes, id: \.self) { Text($0 == 60 ? "1 hr" : "\($0) min").tag($0) }
+                    Picker("How long", selection: $choice) {
+                        Text("15 min").tag(Choice.m15)
+                        Text("30 min").tag(Choice.m30)
+                        Text("1 hour").tag(Choice.h1)
+                        Text("2 hours").tag(Choice.h2)
+                        Text("My own length").tag(Choice.custom)
+                        Text("Until I unlock it").tag(Choice.indefinite)
                     }
-                    .pickerStyle(.segmented)
-                    .disabled(untilUnlocked)
-                    Toggle("Until I unlock it", isOn: $untilUnlocked)
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                    if choice == .custom {
+                        HStack {
+                            TextField("45", text: $customText).keyboardType(.numberPad).frame(maxWidth: 80)
+                                .accessibilityLabel("Amount")
+                            Picker("Unit", selection: $unit) { Text("min").tag(0); Text("hours").tag(1); Text("days").tag(2) }.pickerStyle(.segmented)
+                        }
+                        if let m = customMinutes { Text("= \(TimeLabel.minutes(m))").font(.footnote).foregroundStyle(Theme.slate) }
+                        else { Text("1 minute up to a year.").font(.footnote).foregroundStyle(Theme.slate) }
+                    }
                 } header: { Text("How long") } footer: {
-                    if untilUnlocked { Text("Stays on until you unlock it. Ends by itself after \(BlockRules.untilUnlockedSafetyHours) hours.") }
+                    if choice == .indefinite {
+                        Text("No end time. It stays on until you unlock \(target.displayName). \(target.displayName) can ask for a break or a full unlock, and still has 2 emergency unblocks a day.")
+                    }
                 }
                 Section {
                     TextField("Say something (optional)", text: $message, axis: .vertical)
@@ -137,9 +169,12 @@ struct SendLockSheet: View {
                 } footer: { Text("\(message.count)/\(BlockRules.messageMaxLength)") }
 
                 Section {
-                    HoldToLock(title: "Hold to lock \(target.displayName)") {
+                    HoldToLock(title: "Hold to lock \(target.displayName)", enabled: duration != nil) {
+                        guard let duration else { return }
                         Task {
-                            let ok = await model.attempt { try await model.backend.sendBlock(to: target.id, duration: duration, message: message, groupId: groupId) }
+                            let ok = await model.attempt { [backend = model.backend, id = target.id, message, groupId] in
+                                try await backend.sendBlock(to: id, duration: duration, message: message, groupId: groupId)
+                            }
                             try? await Task.sleep(for: .milliseconds(ok ? 700 : 200))
                             if ok { dismiss() }
                         }
@@ -147,7 +182,7 @@ struct SendLockSheet: View {
                     .listRowInsets(.init())
                     .listRowBackground(Color.clear)
                 } footer: {
-                    Text("Locks only the apps \(target.displayName) picked for you. They can end it for an emergency, twice a day.")
+                    Text("Locks only the apps \(target.displayName) picked for you.")
                 }
             }
             .navigationTitle("Lock \(target.displayName)")
@@ -181,10 +216,14 @@ struct PermissionSetupView: View {
                 } header: { Text("1. Your apps") }
 
                 Section {
-                    Toggle("\(f.profile.displayName) can lock these apps right away, with no asking.", isOn: $consent)
-                    Text("You can still ask them to unlock, use an emergency unblock (2 a day), turn blocking off, or take this back. They're told when you do.")
-                        .font(.footnote).foregroundStyle(Theme.slate)
-                } header: { Text("2. Say yes") }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("\(f.profile.displayName) can lock these apps on your phone right away, with no asking.", systemImage: "lock")
+                        Label("A lock can be for any length of time, **or have no end at all**: it stays on until \(f.profile.displayName) unlocks it.", systemImage: "infinity")
+                        Label("You can ask for a break or a full unlock, use 2 emergency unblocks a day, turn blocking off, or take this back. \(f.profile.displayName) is told when you do.", systemImage: "hand.raised")
+                    }
+                    .font(.subheadline)
+                    Toggle("I understand a lock can have no end", isOn: $consent)
+                } header: { Text("2. What you're agreeing to") }
 
                 Section {
                     Button("Say yes") {

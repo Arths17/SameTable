@@ -7,7 +7,7 @@ let env;
 before(async () => {
   env = await initializeTestEnvironment({
     projectId: "demo-offlimits",
-    firestore: { rules: readFileSync("../firestore.rules", "utf8"), host: "127.0.0.1", port: 8080 },
+    firestore: { rules: readFileSync("../firestore.rules", "utf8"), host: "127.0.0.1", port: 8180 },
   });
 });
 after(() => env.cleanup());
@@ -38,7 +38,7 @@ const grant = (blockee, blocker) => seed((db) => setDoc(doc(db, "permissions", `
 /** The batch the app sends to lock someone. */
 function lockBatch(db, { id = "b1", from = "alice", to = "bob", minutes = 30, until = false, message, groupId, lockDoc = true, lockMinutes, startedAt = NOW() } = {}) {
   const b = writeBatch(db);
-  const lm = lockMinutes ?? (until ? 720 : minutes);
+  const lm = lockMinutes ?? (until ? 0 : minutes);
   const data = { members: [from, to], fromId: from, toId: to, untilUnlocked: until, lockMinutes: lm, startedAt, status: "active" };
   if (message !== undefined) data.message = message;
   if (groupId) data.groupId = groupId;
@@ -128,16 +128,19 @@ test("lock: not if the person turned blocking off", async () => {
   await assertFails(lockBatch(as("alice")).commit());
 });
 
-test("lock length: 15, 30, 60 only; 'until I unlock it' is 12 hours; nothing longer", async () => {
+test("lock length: any whole number of minutes from 1 to a year, nothing else", async () => {
   await grant("bob", "alice");
-  for (const minutes of [15, 30, 60]) {
-    await env.clearFirestore(); await seed(async (db) => { await setDoc(doc(db, "profiles/alice"), { username: "a", displayName: "a" }); await setDoc(doc(db, "profiles/bob"), { username: "b", displayName: "b" }); await setDoc(doc(db, "users/bob"), { blockingEnabled: true, emergency: { day: 0, count: 0 }, inviteCode: "OFF-B222", timeZone: "UTC", createdAt: Timestamp.now() }); await setDoc(doc(db, "friendships", pair("alice", "bob")), { members: ["alice", "bob"], status: "accepted", requestedBy: "alice", createdAt: Timestamp.now() }); await setDoc(doc(db, "permissions/bob_alice"), { blockee: "bob", blocker: "alice", members: ["bob", "alice"], createdAt: Timestamp.now() }); });
+  for (const minutes of [1, 5, 15, 45, 61, 120, 600, 1440, 10080, 525600]) {
+    await env.clearFirestore(); await beforeEachSeed(); await grant("bob", "alice");
     await assertSucceeds(lockBatch(as("alice"), { minutes }).commit());
   }
   await env.clearFirestore(); await beforeEachSeed(); await grant("bob", "alice");
-  for (const minutes of [1, 14, 16, 45, 61, 90, 120, 720, 1440, 100000, -30, 0]) {
+  for (const minutes of [0, -1, -30, 525601, 100000000, 30.5, "30"]) {
     await assertFails(lockBatch(as("alice"), { minutes }).commit());
   }
+});
+test("indefinite lock: allowed with consent, stored as 0 minutes", async () => {
+  await grant("bob", "alice");
   await assertSucceeds(lockBatch(as("alice"), { until: true }).commit());
 });
 async function beforeEachSeed() {
@@ -149,11 +152,11 @@ async function beforeEachSeed() {
     await setDoc(doc(db, "friendships", pair("alice", "bob")), { members: ["alice", "bob"], status: "accepted", requestedBy: "alice", createdAt: Timestamp.now() });
   });
 }
-test("lock length: can't dodge the cap with 720 minutes unless it says 'until I unlock'", async () => {
+test("indefinite lock: 0 minutes means indefinite and nothing else may use it", async () => {
   await grant("bob", "alice");
-  await assertFails(lockBatch(as("alice"), { minutes: 720 }).commit());                      // untilUnlocked false, 720
-  await assertFails(lockBatch(as("alice"), { until: true, lockMinutes: 60 }).commit());     // until-unlocked must be 720
-  await assertFails(lockBatch(as("alice"), { until: true, lockMinutes: 721 }).commit());
+  await assertFails(lockBatch(as("alice"), { minutes: 0 }).commit());                         // timed lock of 0 minutes
+  await assertFails(lockBatch(as("alice"), { until: true, lockMinutes: 60 }).commit());       // "until unlocked" with a time
+  await assertFails(lockBatch(as("alice"), { until: true, lockMinutes: 720 }).commit());      // the old 12-hour trick is gone
 });
 test("lock: start time must be the server's, not the phone's", async () => {
   await grant("bob", "alice");
@@ -186,12 +189,17 @@ test("lock: still running at 29 of 30 minutes means still refused", async () => 
   await seed((db) => setDoc(doc(db, "activeBlocks/bob"), { blockId: "old", fromId: "carol", startedAt: ago(29), lockMinutes: 30 }));
   await assertFails(lockBatch(as("alice")).commit());
 });
-test("lock: an until-unlocked lock holds for 12 hours, then frees up", async () => {
+test("indefinite lock: never frees up by itself, however long it has been", async () => {
   await grant("bob", "alice");
-  await seed((db) => setDoc(doc(db, "activeBlocks/bob"), { blockId: "old", fromId: "carol", startedAt: ago(11 * 60 + 50), lockMinutes: 720 }));
+  await seed((db) => setDoc(doc(db, "activeBlocks/bob"), { blockId: "old", fromId: "carol", startedAt: ago(60 * 24 * 400), lockMinutes: 0 }));
   await assertFails(lockBatch(as("alice")).commit());
-  await seed((db) => setDoc(doc(db, "activeBlocks/bob"), { blockId: "old", fromId: "carol", startedAt: ago(12 * 60 + 5), lockMinutes: 720 }));
-  await assertSucceeds(lockBatch(as("alice")).commit());
+  // only ending it (by the locker) frees the person
+  await seed(async (db) => { await setDoc(doc(db, "blocks/old"), { members: ["carol", "bob"], fromId: "carol", toId: "bob", untilUnlocked: true, lockMinutes: 0, startedAt: ago(60 * 24 * 400), status: "active" }); });
+  const db = as("carol"); const b = writeBatch(db);
+  b.update(doc(db, "blocks/old"), { status: "ended", endedAt: NOW(), endReason: "unlockedBySender" });
+  b.delete(doc(db, "activeBlocks/bob"));
+  await assertSucceeds(b.commit());                       // the locker unlocks...
+  await assertSucceeds(lockBatch(as("alice"), { id: "next" }).commit());   // ...and now someone else can lock bob
 });
 test("lock: strangers can't read locks", async () => {
   await grant("bob", "alice"); await lockBatch(as("alice")).commit();
@@ -289,18 +297,29 @@ test("withdraw: taking permission back ends the lock at once and tells the locke
 });
 
 // ---------- asking to be unlocked ----------
-const ask = (db, a = { kind: "minutes", minutes: 15 }, id = "b1", from = "bob", to = "alice") =>
-  setDoc(doc(db, "unblockRequests", id), { blockId: id, fromId: from, toId: to, members: [from, to], ask: a, status: "pending", createdAt: NOW() });
-test("ask: the locked person can ask (15/30/60 or for good); nobody else; nothing silly", async () => {
-  await locked();
-  await assertSucceeds(ask(as("bob")));
-  await env.clearFirestore(); await beforeEachSeed(); await locked();
-  await assertSucceeds(ask(as("bob"), { kind: "indefinitely" }));
-  await env.clearFirestore(); await beforeEachSeed(); await locked();
-  await assertFails(ask(as("bob"), { kind: "minutes", minutes: 600 }));
-  await assertFails(ask(as("bob"), { kind: "minutes", minutes: 20 }));
-  await assertFails(ask(as("alice"), { kind: "minutes", minutes: 15 }, "b1", "alice", "bob"));   // locker can't ask themselves
+const ask = (db, a = { kind: "minutes", minutes: 15 }, id = "b1", from = "bob", to = "alice", message) =>
+  setDoc(doc(db, "unblockRequests", id), { blockId: id, fromId: from, toId: to, members: [from, to], ask: a, status: "pending", createdAt: NOW(), ...(message === undefined ? {} : { message }) });
+const fresh = async () => { await env.clearFirestore(); await beforeEachSeed(); await locked(); };
+test("ask: the locked person can ask for a break (5, 15, 30 or any length up to a day) or a full unlock", async () => {
+  for (const a of [{ kind: "minutes", minutes: 5 }, { kind: "minutes", minutes: 15 }, { kind: "minutes", minutes: 30 }, { kind: "minutes", minutes: 1 },
+                   { kind: "minutes", minutes: 47 }, { kind: "minutes", minutes: 1440 }, { kind: "indefinitely" }]) {
+    await fresh(); await assertSucceeds(ask(as("bob"), a));
+  }
+});
+test("ask: nothing silly, nobody else", async () => {
+  await fresh();
+  for (const a of [{ kind: "minutes", minutes: 0 }, { kind: "minutes", minutes: -5 }, { kind: "minutes", minutes: 1441 }, { kind: "minutes", minutes: 5.5 },
+                   { kind: "minutes", minutes: "5" }, { kind: "forever" }, { kind: "indefinitely", minutes: 5 }, { kind: "minutes" }]) {
+    await assertFails(ask(as("bob"), a));
+  }
+  await assertFails(ask(as("alice"), { kind: "minutes", minutes: 15 }, "b1", "alice", "bob"));   // the locker can't ask themselves
   await assertFails(ask(as("carol"), { kind: "minutes", minutes: 15 }, "b1", "carol", "alice"));
+});
+test("ask: a short message is fine, a long or odd one is not", async () => {
+  await fresh(); await assertSucceeds(ask(as("bob"), { kind: "minutes", minutes: 15 }, "b1", "bob", "alice", "exam is over at 3"));
+  await fresh(); await assertSucceeds(ask(as("bob"), { kind: "minutes", minutes: 15 }, "b1", "bob", "alice", "x".repeat(80)));
+  await fresh(); await assertFails(ask(as("bob"), { kind: "minutes", minutes: 15 }, "b1", "bob", "alice", "x".repeat(81)));
+  await fresh(); await assertFails(ask(as("bob"), { kind: "minutes", minutes: 15 }, "b1", "bob", "alice", 12345));
 });
 test("ask: can't ask about a lock that has ended", async () => {
   await locked(); await assertSucceeds(endBatch(as("alice"), "unlockedBySender").commit());
@@ -324,12 +343,28 @@ test("approve 'for N minutes': pauses for exactly the asked time", async () => {
   const db = as("alice");
   const pause = (minutes) => { const b = writeBatch(db); b.update(doc(db, "unblockRequests/b1"), { status: "approved" }); b.update(doc(db, "blocks/b1"), { pausedAt: NOW(), pauseMinutes: minutes }); return b; };
   await assertFails(pause(60).commit());   // asked 15, can't give 60
+  await assertFails(pause(5).commit());    // ...or less
   await assertSucceeds(pause(15).commit());
+});
+test("approve a custom break: the lock pauses for exactly the asked custom time", async () => {
+  await locked(); await ask(as("bob"), { kind: "minutes", minutes: 47 });
+  const db = as("alice");
+  const b = writeBatch(db); b.update(doc(db, "unblockRequests/b1"), { status: "approved" }); b.update(doc(db, "blocks/b1"), { pausedAt: NOW(), pauseMinutes: 47 });
+  await assertSucceeds(b.commit());
 });
 test("pause: can't be set without an approved request", async () => {
   await locked();
   await assertFails(updateDoc(doc(as("alice"), "blocks/b1"), { pausedAt: NOW(), pauseMinutes: 15 }));
   await assertFails(updateDoc(doc(as("bob"), "blocks/b1"), { pausedAt: NOW(), pauseMinutes: 15 }));
+});
+test("ask again after a break has run out, but not while it's running", async () => {
+  await locked(); await ask(as("bob"), { kind: "minutes", minutes: 15 });
+  const db = as("alice"); const b = writeBatch(db);
+  b.update(doc(db, "unblockRequests/b1"), { status: "approved" }); b.update(doc(db, "blocks/b1"), { pausedAt: NOW(), pauseMinutes: 15 });
+  await b.commit();
+  await assertFails(updateDoc(doc(as("bob"), "unblockRequests/b1"), { status: "pending", ask: { kind: "minutes", minutes: 5 }, createdAt: NOW() })); // break still on
+  await seed((db) => updateDoc(doc(db, "blocks/b1"), { pausedAt: ago(20) }));                                                                        // 20 min ago: the 15 min break is over
+  await assertSucceeds(updateDoc(doc(as("bob"), "unblockRequests/b1"), { status: "pending", ask: { kind: "minutes", minutes: 5 }, message: "one more?", createdAt: NOW() }));
 });
 test("ask again after 'not now'", async () => {
   await locked(); await ask(as("bob"));

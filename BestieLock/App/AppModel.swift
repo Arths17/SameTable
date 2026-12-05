@@ -112,7 +112,8 @@ final class AppModel {
         let key = "\(b.id)|\(b.pausedUntil?.timeIntervalSince1970 ?? 0)|\(b.isPaused(at: now))"
         if key != appliedKey {
             let applied = AppliedBlock(blockId: b.id, scope: b.groupId.map { .group($0) } ?? .blocker(b.fromId),
-                                       senderName: name(of: b.fromId), expiresAt: b.expiresAt, message: b.message)
+                                       senderName: name(of: b.fromId), expiresAt: b.expiresAt, message: b.message,
+                                       pausedUntil: b.pausedUntil)
             do {
                 if b.isPaused(at: now), let until = b.pausedUntil {
                     try blocking.pause(applied, until: until)
@@ -149,11 +150,10 @@ final class AppModel {
         backend.signOut()
     }
 
-    func deleteAccount() {
-        run { [self] in
-            try await backend.deleteAccount()
-            blocking.clear()
-        }
+    func deleteAccount(password: String) async -> Bool {
+        let ok = await attempt { [backend] in try await backend.deleteAccount(password: password) }
+        if ok { blocking.clear(); appliedKey = "" }
+        return ok
     }
 
     func refreshAuthorizationOnForeground() {
@@ -176,8 +176,20 @@ final class AppModel {
     }
 
     /// Same as `run` but lets the caller know if it worked (for dismissing sheets).
-    func attempt(_ work: () async throws -> Void) async -> Bool {
-        do { try await work(); return true } catch { errorText = error.localizedDescription; return false }
+    /// Gives up after 30 seconds with a plain message, so a bad connection never leaves a spinner or a dead button.
+    func attempt(_ work: @escaping () async throws -> Void) async -> Bool {
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask { try await work() }
+                group.addTask {
+                    try await Task.sleep(for: .seconds(30))
+                    throw BackendError.message("That's taking too long. Check your connection and try again.")
+                }
+                try await group.next()
+                group.cancelAll()
+            }
+            return true
+        } catch { errorText = error.localizedDescription; return false }
     }
 
     func handle(url: URL) {

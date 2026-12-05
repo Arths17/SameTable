@@ -93,7 +93,8 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/friendships/$(pairId(a, b)))
         && get(/databases/$(database)/documents/friendships/$(pairId(a, b))).data.status == 'accepted';
     }
-    function isLiveLock(l) { return l.startedAt + duration.value(l.lockMinutes, 'm') > request.time; }
+    // lockMinutes == 0 means "until the locker unlocks it": it never runs out on its own.
+    function isLiveLock(l) { return l.lockMinutes == 0 || l.startedAt + duration.value(l.lockMinutes, 'm') > request.time; }
 
     // ---------- friends ----------
     // Doc id is the two uids, sorted, joined with "_". Either person can read it, nobody else.
@@ -197,6 +198,7 @@ service cloud.firestore {
       let b = getAfter(/databases/$(database)/documents/blocks/$(l.blockId)).data;
       return signedIn()
         && l.keys().hasOnly(['blockId', 'fromId', 'startedAt', 'lockMinutes'])
+        && l.lockMinutes is int && l.lockMinutes >= 0 && l.lockMinutes <= 525600
         && l.fromId == uid() && l.startedAt == request.time
         && existsAfter(/databases/$(database)/documents/blocks/$(l.blockId))
         && b.toId == to && b.fromId == uid() && b.lockMinutes == l.lockMinutes && b.startedAt == request.time;
@@ -221,10 +223,11 @@ service cloud.firestore {
             && b.toId in get(/databases/$(database)/documents/groups/$(b.groupId)).data.members
             && exists(/databases/$(database)/documents/groupPermissions/$(b.groupId + '__' + b.toId + '__' + b.fromId)));
     }
-    // 15, 30 or 60 minutes. "Until I unlock it" is stored as 720 minutes (12 hours) and nothing else is allowed to be 720.
+    // A timed lock is any whole number of minutes from 1 up to a year (525,600). "Until I unlock it" has no time at all:
+    // it is stored as 0 minutes and flagged untilUnlocked, and nothing else may be 0.
     function validLength(b) {
-      return (b.untilUnlocked == false && b.lockMinutes in [15, 30, 60])
-        || (b.untilUnlocked == true && b.lockMinutes == 720);
+      return (b.untilUnlocked == false && b.lockMinutes >= 1 && b.lockMinutes <= 525600)
+        || (b.untilUnlocked == true && b.lockMinutes == 0);
     }
     function validNewBlock(id) {
       let b = request.resource.data;
@@ -297,7 +300,8 @@ service cloud.firestore {
     match /unblockRequests/{id} {
       allow read: if signedIn() && uid() in resource.data.members;
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['blockId', 'fromId', 'toId', 'members', 'ask', 'status', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['blockId', 'fromId', 'toId', 'members', 'ask', 'message', 'status', 'createdAt'])
+        && validAskMessage(request.resource.data)
         && request.resource.data.blockId == id
         && request.resource.data.fromId == uid()
         && request.resource.data.toId == get(/databases/$(database)/documents/blocks/$(id)).data.fromId
@@ -312,16 +316,28 @@ service cloud.firestore {
         (uid() == resource.data.toId && resource.data.status == 'pending'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
           && request.resource.data.status in ['approved', 'declined'])
-        // The locked person can ask again after a "not now".
-        || (uid() == resource.data.fromId && resource.data.status == 'declined'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ask', 'status', 'createdAt'])
+        // The locked person can ask again after a "not now", or once an approved break has run out.
+        || (uid() == resource.data.fromId && canAskAgain(id, resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ask', 'message', 'status', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['blockId', 'fromId', 'toId', 'members', 'ask', 'message', 'status', 'createdAt'])
+          && validAskMessage(request.resource.data)
           && request.resource.data.status == 'pending' && request.resource.data.createdAt == request.time
           && validAsk(request.resource.data.ask)));
       allow delete: if signedIn() && uid() in resource.data.members;
     }
+    // A break is any whole number of minutes from 1 up to a day. "indefinitely" means a full unlock.
     function validAsk(a) {
       return (a.keys().hasOnly(['kind']) && a.kind == 'indefinitely')
-        || (a.keys().hasOnly(['kind', 'minutes']) && a.kind == 'minutes' && a.minutes in [15, 30, 60]);
+        || (a.keys().hasOnly(['kind', 'minutes']) && a.kind == 'minutes' && a.minutes is int && a.minutes >= 1 && a.minutes <= 1440);
+    }
+    function validAskMessage(r) {
+      return r.get('message', null) == null || (r.message is string && r.message.size() <= 80);
+    }
+    function canAskAgain(id, old) {
+      let b = get(/databases/$(database)/documents/blocks/$(id)).data;
+      return old.status == 'declined'
+        || (old.status == 'approved' && old.ask.kind == 'minutes' && b.get('pausedAt', null) != null
+            && b.pausedAt + duration.value(b.pauseMinutes, 'm') <= request.time);
     }
 
     // ---------- telling the person who locked you ----------
