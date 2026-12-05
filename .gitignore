@@ -1,0 +1,16 @@
+.DS_Store
+xcuserdata/
+*.xcuserstate
+build/
+DerivedData/
+node_modules/
+functions/lib/
+GoogleService-Info.plist
+*.p8
+*.p12
+*.mobileprovision
+.env
+.env.*
+service-account*.json
+.firebase/
+firebase-debug.log
