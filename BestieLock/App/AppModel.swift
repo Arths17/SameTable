@@ -13,9 +13,18 @@ final class AppModel {
     let journal: FocusJournal
     var participation: Participation? { journal.state.active }
     var history: [FocusRecord] { journal.state.history }
-    var commitments: [FocusCommitment] { (journal.state.commitments ?? []).filter { !$0.archived } }
+    var personalCommitments: [FocusCommitment] { (journal.state.commitments ?? []).filter { !$0.archived } }
+    var commitments: [FocusCommitment] { personalCommitments + sharedCommitments }
+    var cooperationProblems: [String: String] = [:]
+    var refreshingGroups: Set<String> = []
+    var cooperationSyncing = false
+    var lastCooperationSync = Date.distantPast
 
     func archiveCommitment(_ id: String, archived: Bool) {
+        if let c = tables.flatMap({ cooperation($0.id).commitments }).first(where: { $0.id == id }) {
+            Task { _ = await changeSharedCommitment(c, audience: c.audience ?? [], archived: archived) }
+            return
+        }
         do {
             try journal.update { state in
                 guard let index = state.commitments?.firstIndex(where: { $0.id == id }) else { return }
@@ -236,7 +245,8 @@ final class AppModel {
     private func begin(_ t: StudyTable, _ sid: String, goal: String, minutes: Int, startedAt: Date, lock: Bool, commitmentID: String?) throws {
         let session = Participation(tableId: t.id, tableName: t.name, sessionId: sid,
                                       goal: goal.trimmingCharacters(in: .whitespacesAndNewlines), joinedAt: .now,
-                                      startedAt: startedAt, plannedMinutes: minutes, lockedMyself: lock, commitmentID: commitmentID)
+                                      startedAt: startedAt, plannedMinutes: minutes, lockedMyself: lock, commitmentID: commitmentID,
+                                      commitmentGroupID: commitments.first(where: { $0.id == commitmentID })?.groupID)
         try journal.update { try $0.begin(session) }
         lastBeatSent = .now
         studyHidden = false
@@ -251,7 +261,8 @@ final class AppModel {
             let date = Date.now
             let p = Participation(tableId: "", tableName: "Your nook", sessionId: UUID().uuidString,
                                   goal: goal.trimmingCharacters(in: .whitespacesAndNewlines), joinedAt: date,
-                                  startedAt: date, plannedMinutes: minutes, lockedMyself: lockMyself, activity: activity, commitmentID: commitmentID)
+                                  startedAt: date, plannedMinutes: minutes, lockedMyself: lockMyself, activity: activity, commitmentID: commitmentID,
+                                  commitmentGroupID: commitments.first(where: { $0.id == commitmentID })?.groupID)
             try journal.update { try $0.begin(p) }
             now = date
             studyHidden = false
@@ -277,6 +288,7 @@ final class AppModel {
     }
 
     func syncHistory(manual: Bool = false) {
+        syncCooperation(manual: manual)
         guard signedIn, !syncing else { return }
         if manual {
             do {
@@ -285,7 +297,13 @@ final class AppModel {
                 }
             } catch { errorText = error.localizedDescription; return }
         }
-        let pending = history.filter { $0.pendingUpload && ($0.uploadAttempts ?? 0) < 3 }.prefix(5)
+        let pending = history.filter { record in
+            guard record.pendingUpload && (record.uploadAttempts ?? 0) < 3 else { return false }
+            if let cid = record.session.commitmentID, record.session.commitmentGroupID != nil {
+                return !(journal.state.cooperationOutbox ?? []).contains { $0.commitmentID == cid && $0.action != .entry }
+            }
+            return true
+        }.prefix(5)
         guard !pending.isEmpty else { return }
         syncing = true
         lastSync = .now
@@ -294,21 +312,38 @@ final class AppModel {
             guard let self else { return }
             defer { self.syncing = false }
             for record in pending {
-                guard self.journal.owner == owner else { return }
+                guard self.journal.owner == owner, self.backend.userID == owner else { return }
                 do {
                     try self.journal.update { state in
                         if let i = state.history.firstIndex(where: { $0.id == record.id }) {
                             state.history[i].uploadAttempts = (state.history[i].uploadAttempts ?? 0) + 1
                         }
                     }
-                    try await self.backend.checkOut(tableId: record.session.tableId, sessionId: record.id,
-                                                    outcome: record.outcome, note: record.note, studiedMinutes: record.minutes)
-                    guard self.journal.owner == owner else { return }
+                    if !record.session.isSolo {
+                        try await self.backend.checkOut(tableId: record.session.tableId, sessionId: record.id,
+                                                        outcome: record.outcome, note: record.note, studiedMinutes: record.minutes)
+                    }
+                    guard self.journal.owner == owner, self.backend.userID == owner else { return }
+                    if let group = record.session.commitmentGroupID, let cid = record.session.commitmentID,
+                       let promise = self.journal.state.cooperationCache?[group]?.commitments.first(where: { $0.id == cid }) {
+                        try await self.backend.joinCommitment(tableID: group, commitmentID: cid)
+                        guard self.journal.owner == owner, self.backend.userID == owner else { return }
+                        let date = min(record.session.finishedAt ?? record.completedAt, record.session.endsAt)
+                        try await self.backend.recordCommitment(CommitmentEntry(id: owner + "_" + record.id, groupID: group,
+                            commitmentID: cid, userID: owner, outcome: record.outcome, occurredAt: date,
+                            period: SharedPeriod.number(for: promise.cadence, at: date), minutes: record.minutes))
+                    } else if record.session.commitmentGroupID != nil {
+                        throw BackendError.message("Refresh this table before sharing the saved answer.")
+                    }
+                    guard self.journal.owner == owner, self.backend.userID == owner else { return }
                     try self.journal.update { state in
                         if let i = state.history.firstIndex(where: { $0.id == record.id }) { state.history[i].pendingUpload = false }
                     }
                 } catch { continue } // Keep the answer; never let one rejected answer hold up the rest.
                 // At most three automatic attempts per answer, persisted across launches.
+            }
+            for group in Set(pending.compactMap { $0.session.commitmentGroupID }) {
+                await self.refreshCooperation(group, force: true)
             }
         }
     }

@@ -7,6 +7,7 @@ protocol BackendService: AnyObject {
 
     // Accounts
     var signedIn: Bool { get }
+    var userID: String? { get }
     func signUp(email: String, password: String, displayName: String) async throws
     func signIn(email: String, password: String) async throws
     func sendPasswordReset(email: String) async throws
@@ -34,6 +35,13 @@ protocol BackendService: AnyObject {
     func leaveTable(_ tableId: String) async throws
     /// Friends' "still here" beats are only read while a table screen is open (saves the free read quota). nil = none open.
     func watchTable(_ tableId: String?)
+
+    // Shared accountability: bounded fetches, no permanent additional listeners.
+    func cooperation(tableID: String, afterID: String?) async throws -> CooperationSnapshot
+    func createCommitment(_ commitment: FocusCommitment) async throws
+    func joinCommitment(tableID: String, commitmentID: String) async throws
+    func recordCommitment(_ entry: CommitmentEntry) async throws
+    func changeCommitment(tableID: String, commitmentID: String, audience: [String], archived: Bool) async throws
 
     // Sessions
     func startSession(tableId: String, minutes: Int, goal: String, lockedMyself: Bool) async throws -> String

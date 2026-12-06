@@ -65,6 +65,10 @@ struct PullUpChairView: View {
                             if let c = model.commitments.first(where: { $0.id == id }) { goal = c.title; activity = c.activity }
                         }
                     }
+                    if let c = model.commitments.first(where: { $0.id == commitmentID }), c.isShared {
+                        Text("Your outcome contributes to “\(c.title)”. People invited to that promise see the check-in; your private goal and note stay here. You can participate at your own time.")
+                            .font(.footnote).foregroundStyle(Theme.inkSoft)
+                    }
                     SectionLabel("What will you finish?")
                     TextField("e.g. chapter 3 problem set", text: $goal, axis: .vertical)
                         .font(Theme.hand(30, relativeTo: .title)).lineLimit(1...2).paperField("goal")

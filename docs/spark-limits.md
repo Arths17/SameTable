@@ -20,3 +20,6 @@ Reading it: with 3-minute beats and a mix of tables, about **25 sessions a day i
 - Weaker: "did I finish" and "locked myself" are self-reported; streak days use UTC midnight; no server cleanup of old sessions; friends can spam cheers up to the rate limit; there is no push, so notes appear when the app is opened.
 
 (Old remote-locking limits: branch `remote-locking`.)
+
+## Shared accountability
+No new permanent listeners. Opening/refreshing a table fetches one page of up to 20 visible promises; Home uses a two-minute cache and existing table IDs. Each loaded promise uses three bounded queries (participants, current period counters, recent entries). More promises load only on request. Entry histories cap at 100 per promise and explicitly mark partial summaries; period counters remain exact for loaded participants. An entry uses a transaction (entry + period counter), replay IDs prevent duplicate increments; local outboxes cap automatic attempts at three. Privacy updates require a connection. Budgets depend on actual group activity; no public scale or free-plan capacity is promised. Rules remain undeployed until owner approval.

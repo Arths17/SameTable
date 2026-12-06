@@ -88,18 +88,20 @@ struct TablesView: View {
         .sheet(isPresented: $showSolo) { PullUpChairView(table: nil) }
         .sheet(isPresented: $showHistory) { FocusHistoryView() }
         .sheet(isPresented: $showCommitments) { CommitmentsView() }
+        .task(id: model.tables.map(\.id).joined(separator: ",") + (model.me?.id ?? "")) { await model.refreshSharedHome() }
+        .refreshable { for table in model.tables { await model.refreshCooperation(table.id, force: true) }; model.syncHistory(manual: true) }
     }
 
     private var commitmentShelf: some View {
         VStack(alignment: .leading, spacing: Theme.Space.s) {
-            SectionLabel("Little promises to yourself")
+            SectionLabel("Promises you're keeping")
             ForEach(model.commitments.prefix(3)) { commitment in
-                let progress = commitment.progress(in: model.history, at: model.now)
+                let progress = model.progress(for: commitment)
                 HStack(alignment: .top) {
                     Image(systemName: progress >= commitment.target ? "checkmark.circle" : "bookmark")
                     VStack(alignment: .leading, spacing: Theme.Space.xs) {
                         Text(commitment.title).font(Theme.headline)
-                        Text("\(progress)/\(commitment.target) goals \(commitment.periodLabel)").font(.footnote).foregroundStyle(Theme.inkSoft)
+                        Text("\(progress)/\(commitment.target) goals \(commitment.isShared ? SharedPeriod.label(commitment.cadence) : commitment.periodLabel)").font(.footnote).foregroundStyle(Theme.inkSoft)
                     }
                 }.foregroundStyle(Theme.ink).accessibilityElement(children: .combine)
             }
@@ -126,7 +128,7 @@ struct TablesView: View {
                 Button("Start focusing") { showSolo = true }.buttonStyle(AmberButtonStyle())
             }
             Button("Your focus history (\(model.history.count))") { showHistory = true }.buttonStyle(QuietButtonStyle())
-            if model.history.contains(where: \.pendingUpload) {
+            if model.history.contains(where: \.pendingUpload) || !(model.journal.state.cooperationOutbox ?? []).isEmpty {
                 Text("Saved on this phone. Some table answers are waiting to sync.").font(.footnote).foregroundStyle(Theme.inkSoft)
                 Button("Retry sharing answers") { model.syncHistory(manual: true) }.buttonStyle(QuietButtonStyle())
             }

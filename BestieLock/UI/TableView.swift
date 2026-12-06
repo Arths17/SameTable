@@ -58,6 +58,7 @@ struct TableView: View {
                     Button("Pull up a chair") { showChair = true }.buttonStyle(AmberButtonStyle())
                 }
 
+                SharedCommitmentSection(tableID: t.id)
                 SectionLabel("Your people").padding(.top, Theme.Space.m)
                 ForEach(t.members) { m in
                     HStack(spacing: Theme.Space.m) {
@@ -131,6 +132,8 @@ struct TableView: View {
             Button("Leave", role: .destructive) { model.run { try await model.backend.leaveTable(t.id) } }
         } message: { Text("Your streak here goes with you. You can be invited back.") }
         .sheet(isPresented: $showChair) { PullUpChairView(table: t) }
+        .task { await model.refreshCooperation(t.id) }
+        .refreshable { await model.refreshCooperation(t.id, force: true); model.syncHistory(manual: true) }
         .onAppear { model.watch(t.id, token: "table", on: true) }
         .onDisappear { model.watch(t.id, token: "table", on: false) }
     }

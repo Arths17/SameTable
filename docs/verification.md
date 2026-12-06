@@ -19,3 +19,10 @@ Physical iPhone checks in docs/real-device-tests.md; Family Controls distributio
 
 ## Compatibility and limits
 Existing server data and Firebase versions untouched. Solo records stay local, guest/account histories stay separate, no cross-device solo sync. Unowned legacy pending table seats recover without applying restrictions. Host closure no longer stops another user's locally chosen timer/blocking. Offline table answers may remain pending after revoked membership or deletion; they remain visible locally instead of being lost. Current queue handles at most five answers per pass and three automatic attempts per answer across launches; manual retry is available. Rejected answers cannot block later answers; listeners are not added for solo focus.
+
+## Phase 2 cooperative milestone
+- Debug Simulator and unsigned Release iPhoneOS builds passed; all Screen Time extensions still compile.
+- 52/52 emulator tests passed: explicit audience queries/pagination, opt-in authorship, metadata immutability, narrow-only privacy, immediate server access revocation, atomic period counters, self-reported time bounds, one-off/daily/weekly periods, duplicate/concurrent delivery recovery, archives, membership removal, plus existing accounts/tables/safety rules.
+- Foundation tests passed shared UTC periods, audience/block filtering, shared solo pending uploads and persisted cooperation intents.
+- Simulator controller checks passed offline creation + enrollment + solo linkage + direct check-ins, retries/replay, and prior lifecycle regressions. Debug `-focusPreview -previewCooperation` uses fictional people and a mock table; no Firebase connection.
+- Firestore rules remain **undeployed**. Live new-schema functionality awaits approval; old accounts/tables retain their schema. Physical blocking remains unverified. Family Controls request packet: docs/family-controls-request.md.

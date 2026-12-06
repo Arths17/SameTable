@@ -57,6 +57,7 @@ final class FirebaseBackend: BackendService {
     }
 
     var signedIn: Bool { Auth.auth().currentUser != nil }
+    var userID: String? { Auth.auth().currentUser?.uid }
     private var me: String? { Auth.auth().currentUser?.uid }
 
     // MARK: - Lifecycle

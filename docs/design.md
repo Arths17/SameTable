@@ -19,5 +19,8 @@ Private friends and small invited groups only. No discovery feeds, strangers, pu
 ## Commitments
 Personal one-off, daily and weekly commitments link to session goals; only finished outcomes count. Recurrence uses local calendar days and Monday-based weeks, including DST. New periods do not remove history or decorations. Commitments can be shelved and restored. The personal weekly recap includes all honest outcomes.
 
+## Shared promises
+A promise belongs to an existing private table with an explicitly selected audience. People opt in, contribute on their own schedules or link focus sessions, and see individual period progress together. One-off, daily and weekly shared periods use UTC so everyone agrees. The creator can narrow the audience, never add surprise readers to past check-ins. New readers require a new promise. Shared entries contain only outcome, time, source ID and self-reported minutes; local goal text/notes remain private. Pending offline work never masquerades as confirmed shared progress. Cached pages and limited histories are labeled; loading more is explicit.
+
 ## Next
-Securely shared asynchronous commitments and cooperative recaps. Widgets/Live Activities only when they shorten the path to real work. Full acceptance criteria and verification status: docs/roadmap.md. Launch questions: docs/compliance.md.
+Persistent cooperative nooks and intentional room customization, earned by kept promises. Widgets/Live Activities only when they shorten the path to real work. Full acceptance criteria and verification status: docs/roadmap.md. Launch questions: docs/compliance.md.

@@ -20,3 +20,6 @@ Use docs/real-device-tests.md before claiming blocking works. Apple's DeviceActi
 Real-device tests; Family Controls distribution approvals; real support inbox and report-response owner; legal/privacy review and App Store metadata. No Firebase rules deployment, purchases, App Store submission or spending without explicit approval. This repo does not establish which rules are currently deployed.
 
 Actual extension bundle IDs currently in the preserved project: Monitor `com.atharvranjan.offlimits.monitor`; Shield `com.atharvranjan.offlimits.shieldaction`; ShieldAction `com.atharvranjan.offlimits.OfflimitsShieldAction`. The unusual names predate 2.0; verify approval against these exact IDs rather than guessing IDs from target names.
+
+## Cooperative accountability
+Shared promises use `groups/{g}/commitments/{id}` with `participants`, `periods` and `entries` subcollections. New rules are emulator-tested only, not deployed. Old live rules reject this new schema; pending work remains local. Deploying rules requires explicit approval. Debug `-focusPreview -previewCooperation` seeds fictional shared progress without Firebase. Shared caches/intents remain inside the existing account-partitioned journal. See docs/spark-limits.md for read/write bounds and docs/compliance.md for privacy/retention limits.

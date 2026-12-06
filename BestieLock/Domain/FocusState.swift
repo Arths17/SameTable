@@ -18,6 +18,7 @@ nonisolated struct Participation: Codable, Equatable, Sendable {
     var releasedAt: Date? = nil
     var finishedAt: Date? = nil
     var commitmentID: String? = nil
+    var commitmentGroupID: String? = nil
     var isSolo: Bool { tableId.isEmpty }
     var endsAt: Date { startedAt.addingTimeInterval(TimeInterval(plannedMinutes * 60)) }
     func elapsedMinutes(at date: Date) -> Int {
@@ -44,6 +45,8 @@ nonisolated struct FocusState: Codable, Equatable, Sendable {
     var active: Participation?
     var history: [FocusRecord] = []
     var commitments: [FocusCommitment]? = nil
+    var cooperationCache: [String: CooperationSnapshot]? = nil
+    var cooperationOutbox: [CooperationMutation]? = nil
 
     mutating func addCommitment(title: String, activity: FocusActivity, cadence: CommitmentCadence, target: Int, at date: Date = .now) throws {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -61,7 +64,8 @@ nonisolated struct FocusState: Codable, Equatable, Sendable {
               !session.goal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               session.goal.count <= TableRules.goalMax else { throw FocusStateError.invalidSession }
         if let id = session.commitmentID {
-            guard commitments?.contains(where: { $0.id == id && !$0.archived }) == true else { throw FocusStateError.invalidCommitment }
+            let available = session.commitmentGroupID.flatMap { cooperationCache?[$0]?.commitments } ?? commitments ?? []
+            guard available.contains(where: { $0.id == id && !$0.archived }) else { throw FocusStateError.invalidCommitment }
         }
         active = session
     }
@@ -70,7 +74,7 @@ nonisolated struct FocusState: Codable, Equatable, Sendable {
         guard let p = active, outcome != .pending else { throw FocusStateError.invalidSession }
         if !history.contains(where: { $0.id == p.sessionId }) {
             history.insert(FocusRecord(session: p, outcome: outcome, note: String(note.prefix(TableRules.noteMax)),
-                                       completedAt: date, pendingUpload: !p.isSolo), at: 0)
+                                       completedAt: date, pendingUpload: !p.isSolo || p.commitmentGroupID != nil), at: 0)
         }
         active = nil
     }
@@ -123,6 +127,11 @@ nonisolated struct FocusCommitment: Codable, Equatable, Identifiable, Sendable {
     var target: Int
     var createdAt: Date
     var archived: Bool
+    var groupID: String? = nil
+    var ownerID: String? = nil
+    var audience: [String]? = nil
+
+    var isShared: Bool { groupID != nil }
 
     func progress(in history: [FocusRecord], at date: Date = .now, timeZone: TimeZone = .current) -> Int {
         var calendar = Calendar(identifier: .iso8601)

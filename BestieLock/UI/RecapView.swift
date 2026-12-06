@@ -10,8 +10,7 @@ struct RecapView: View {
     private func summary(_ r: Recap) -> String {
         if r.sessions == 0 { return "A quiet week. The lamp's still warm." }
         let base = "\(r.sessions) session\(r.sessions == 1 ? "" : "s"), \(TimeLabel.minutes(r.minutes)) between you."
-        guard let first = r.rows.first, r.rows.count > 1, first.minutes > r.rows[1].minutes else { return base + " All of you put in about the same." }
-        return base + " \(first.name == model.me?.displayName ? "You" : first.name) put in the most."
+        return base + " Different schedules, same table."
     }
 
     var body: some View {
@@ -20,9 +19,10 @@ struct RecapView: View {
                 Text("This week").font(Theme.display).foregroundStyle(Theme.ink)
                 Text("\(model.table(tableId)?.name ?? "Your table") · since Monday")
                     .foregroundStyle(Theme.inkSoft)
+                SharedWeeklySummary(tableID: tableId)
                 if let r = recap {
                     GoalCard(text: summary(r), seed: "recap" + tableId)
-                    ForEach(r.rows) { row in
+                    ForEach(r.rows.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) { row in
                         HStack(alignment: .top) {
                             Initials(name: row.name)
                             VStack(alignment: .leading, spacing: 2) {
@@ -47,7 +47,7 @@ struct RecapView: View {
         .contentMargins(.bottom, 96, for: .scrollContent)
         .background(PaperBackground(lamp: 0.4))
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
+        .task { await model.refreshCooperation(tableId); await load() }
     }
 
     private func load() async {

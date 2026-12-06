@@ -15,13 +15,96 @@ final class MockBackend: BackendService {
     private var lastSend: [String: Date] = [:]
     #if DEBUG
     var simulateOfflineCheckOut = false
+    var simulateOfflineCooperation = false
     #endif
 
     var signedIn: Bool { isSignedIn }
+    var userID: String? { s.me?.id }
 
     func start(onUpdate: @escaping (Snapshot) -> Void) { self.onUpdate = onUpdate; push() }
     func finishProfile() async throws {}
     private func push() { s.signedIn = isSignedIn; onUpdate?(s) }
+
+    #if DEBUG
+    func seedCooperationPreview() {
+        let me = UserProfile(id: "u-me", username: "preview", displayName: "Alex")
+        isSignedIn = true
+        s.me = me
+        s.signedIn = true
+        s.friends = people.values.map { Friend(profile: $0, state: .accepted) }
+        let group = "preview-table"
+        s.tables = [StudyTable(id: group, name: "The evening table", members: [me, people["maya"]!, people["dev"]!], invited: [])]
+        let c = FocusCommitment(id: "preview-promise", title: "Make room for a good book", activity: .reading, cadence: .weekly,
+                                target: 2, createdAt: Date.now.addingTimeInterval(-86400), archived: false,
+                                groupID: group, ownerID: me.id, audience: [me.id, "u-maya", "u-dev"])
+        let number = SharedPeriod.number(for: .weekly, at: .now)
+        shared[group] = CooperationSnapshot(commitments: [c], members: [
+            CommitmentMember(commitmentID: c.id, userID: me.id, joinedAt: .now),
+            CommitmentMember(commitmentID: c.id, userID: "u-maya", joinedAt: .now)
+        ], periods: [CommitmentPeriod(commitmentID: c.id, userID: "u-maya", period: number, done: 1, partly: 1, notToday: 0, lastEntryID: "u-maya_read")],
+        entries: [CommitmentEntry(id: "u-maya_read", groupID: group, commitmentID: c.id, userID: "u-maya", outcome: .done,
+                                  occurredAt: Date.now.addingTimeInterval(-3600), period: number, minutes: 25)], fetchedAt: .now)
+    }
+    #endif
+
+    private var shared: [String: CooperationSnapshot] = [:]
+    func cooperation(tableID: String, afterID: String?) async throws -> CooperationSnapshot {
+        #if DEBUG
+        if simulateOfflineCooperation { throw BackendError.message("Preview: offline") }
+        #endif
+        guard let uid = s.me?.id, s.tables.contains(where: { $0.id == tableID && $0.members.contains(where: { $0.id == uid }) }) else { throw BackendError.notSignedIn }
+        var result = shared[tableID] ?? CooperationSnapshot()
+        result.fetchedAt = .now
+        return result.visible(to: uid, blocked: [])
+    }
+    func createCommitment(_ commitment: FocusCommitment) async throws {
+        #if DEBUG
+        if simulateOfflineCooperation { throw BackendError.message("Preview: offline") }
+        #endif
+        guard let group = commitment.groupID, commitment.ownerID == s.me?.id else { throw BackendError.notSignedIn }
+        var value = shared[group] ?? CooperationSnapshot()
+        if !value.commitments.contains(where: { $0.id == commitment.id }) { value.commitments.append(commitment) }
+        shared[group] = value
+    }
+    func joinCommitment(tableID: String, commitmentID: String) async throws {
+        #if DEBUG
+        if simulateOfflineCooperation { throw BackendError.message("Preview: offline") }
+        #endif
+        guard let uid = s.me?.id, var value = shared[tableID],
+              value.commitments.contains(where: { $0.id == commitmentID && ($0.audience ?? []).contains(uid) && !$0.archived }) else { throw BackendError.notSignedIn }
+        if !value.joined(commitmentID, userID: uid) {
+            value.members.append(CommitmentMember(commitmentID: commitmentID, userID: uid, joinedAt: .now))
+        }
+        shared[tableID] = value
+    }
+    func recordCommitment(_ entry: CommitmentEntry) async throws {
+        #if DEBUG
+        if simulateOfflineCheckOut || simulateOfflineCooperation { throw BackendError.message("Preview: offline") }
+        #endif
+        guard let uid = s.me?.id, uid == entry.userID, var value = shared[entry.groupID],
+              value.joined(entry.commitmentID, userID: uid),
+              value.commitments.contains(where: { $0.id == entry.commitmentID && !$0.archived && ($0.audience ?? []).contains(uid) }) else { throw BackendError.notSignedIn }
+        if value.entries.contains(where: { $0.id == entry.id }) { return }
+        value.entries.append(entry)
+        let index = value.periods.firstIndex { $0.commitmentID == entry.commitmentID && $0.userID == uid && $0.period == entry.period }
+        var period = index.map { value.periods[$0] } ?? CommitmentPeriod(commitmentID: entry.commitmentID, userID: uid, period: entry.period, done: 0, partly: 0, notToday: 0, lastEntryID: entry.id)
+        period.done += entry.outcome == .done ? 1 : 0
+        period.partly += entry.outcome == .partly ? 1 : 0
+        period.notToday += entry.outcome == .no ? 1 : 0
+        period.lastEntryID = entry.id
+        if let index { value.periods[index] = period } else { value.periods.append(period) }
+        shared[entry.groupID] = value
+    }
+    func changeCommitment(tableID: String, commitmentID: String, audience: [String], archived: Bool) async throws {
+        #if DEBUG
+        if simulateOfflineCooperation { throw BackendError.message("Preview: offline") }
+        #endif
+        guard var value = shared[tableID], let i = value.commitments.firstIndex(where: { $0.id == commitmentID }), value.commitments[i].ownerID == s.me?.id else { throw BackendError.notSignedIn }
+        guard let uid = s.me?.id, audience.contains(uid), Set(audience).isSubset(of: Set(value.commitments[i].audience ?? [])) else { throw BackendError.notSignedIn }
+        value.commitments[i].audience = audience
+        value.commitments[i].archived = archived
+        shared[tableID] = value
+    }
 
     // MARK: Accounts
 
@@ -34,7 +117,7 @@ final class MockBackend: BackendService {
         seed(name: email.split(separator: "@").first.map(String.init)?.capitalized ?? "Me")
     }
     func sendPasswordReset(email: String) async throws {}
-    func signOut() { isSignedIn = false; s = Snapshot(); push() }
+    func signOut() { isSignedIn = false; s = Snapshot(); shared = [:]; push() }
     func deleteAccount(password: String) async throws { signOut() }
 
     private func seed(name: String) {

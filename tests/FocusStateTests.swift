@@ -117,6 +117,33 @@ struct FocusStateTests {
         dstRecord.completedAt = dstStart.addingTimeInterval(60)
         assert(dstPromise.progress(in: [dstRecord], at: dstStart.addingTimeInterval(22 * 3600), timeZone: zone) == 1)
         assert(dstPromise.progress(in: [dstRecord], at: dstStart.addingTimeInterval(23 * 3600), timeZone: zone) == 0)
+        let sharedPromise = FocusCommitment(id: "shared", title: "Read together", activity: .reading, cadence: .weekly, target: 2,
+                                            createdAt: monday, archived: false, groupID: "friends", ownerID: "alice", audience: ["alice", "bob"])
+        let sharedPeriod = SharedPeriod.number(for: .weekly, at: monday)
+        assert(SharedPeriod.number(for: .weekly, at: monday.addingTimeInterval(6 * 86400)) == sharedPeriod)
+        assert(SharedPeriod.number(for: .weekly, at: monday.addingTimeInterval(7 * 86400)) == sharedPeriod + 1)
+        var cooperation = CooperationSnapshot(commitments: [sharedPromise],
+            members: [CommitmentMember(commitmentID: "shared", userID: "bob", joinedAt: monday)],
+            periods: [CommitmentPeriod(commitmentID: "shared", userID: "bob", period: sharedPeriod, done: 2, partly: 1, notToday: 1, lastEntryID: "bob_read")])
+        assert(cooperation.progress(sharedPromise, userID: "bob", at: monday) == 2)
+        assert(cooperation.progress(sharedPromise, userID: "bob", at: monday.addingTimeInterval(7 * 86400)) == 0)
+        assert(cooperation.visible(to: "carol", blocked: []).commitments.isEmpty)
+        assert(cooperation.visible(to: "bob", blocked: ["alice"]).commitments.isEmpty)
+        assert(cooperation.visible(to: "alice", blocked: ["bob"]).members.isEmpty)
+        var sharedState = FocusState(cooperationCache: ["friends": cooperation])
+        var sharedSession = session(id: "shared-solo")
+        sharedSession.commitmentID = "shared"; sharedSession.commitmentGroupID = "friends"
+        try sharedState.begin(sharedSession)
+        try sharedState.finish(.done, note: "Private note", at: start.addingTimeInterval(1500))
+        assert(sharedState.history[0].pendingUpload, "Solo work linked to a shared promise needs a durable sharing intent")
+        assert(sharedState.history[0].session.isSolo)
+        sharedState.cooperationOutbox = [CooperationMutation(action: .join, groupID: "friends", commitmentID: "shared")]
+        let sharedData = try JSONEncoder().encode(sharedState)
+        let sharedRestored = try JSONDecoder().decode(FocusState.self, from: sharedData)
+        assert(sharedRestored == sharedState)
+        cooperation.commitments[0].audience = ["alice"]
+        assert(cooperation.visible(to: "bob", blocked: []).periods.isEmpty)
+        print("PASS: shared UTC periods, audience/block filtering, linked solo outbox and offline shared intent recovery")
         print("PASS: personal commitments, outcome linkage, daily/weekly recurrence, DST, archive retention, local recap")
         print("PASS: overlap, expiry, recovery, release, elapsed time, offline history/outbox, persistence failures, migration, progression, age screening")
     }

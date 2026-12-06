@@ -8,7 +8,9 @@ container="$(xcrun simctl get_app_container "$device" com.atharvranjan.offlimits
 result="$container/Library/Application Support/focus-checks.txt"
 rm -f "$result"
 xcrun simctl launch --terminate-running-process "$device" com.atharvranjan.offlimits -focusPreview -runFocusChecks
-for attempt in 1 2 3 4 5 6 7 8 9 10; do
+attempt=0
+while test "$attempt" -lt 30; do
+    attempt=$((attempt + 1))
     if test -f "$result"; then cat "$result"; exit 0; fi
     sleep 1
 done

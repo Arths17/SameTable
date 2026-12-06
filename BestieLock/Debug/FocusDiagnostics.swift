@@ -85,7 +85,43 @@ enum FocusDiagnostics {
             try await Task.sleep(for: .milliseconds(20))
             assert(!model.history[0].pendingUpload, "An explicit retry can share a durably saved answer")
         } catch { fatalError("Controller integration failed: \(error)") }
-        let result = "PASS: controller overlap, early release, recovery, idempotent finish, table start/check-out snapshots, host closure isolation, account partitioning, personal commitments, offline queue and persistent retry cap\n"
+        do {
+            guard let table = model.tables.first, let uid = model.me?.id else { fatalError("Missing table") }
+            backend.simulateOfflineCooperation = true
+            assert(model.createSharedCommitment(title: "Read together, whenever", activity: .reading, cadence: .daily,
+                                                target: 1, group: table.id, audience: [uid]))
+            try await Task.sleep(for: .milliseconds(30))
+            guard let promise = model.sharedCommitments.first else { fatalError("Missing pending shared promise") }
+            assert(model.journal.state.cooperationOutbox?.count == 2)
+            let disk = FocusJournal(directory: directory)
+            try disk.load(owner: uid)
+            assert(disk.state.cooperationOutbox?.count == 2, "Offline creation and participation must survive termination")
+            assert(model.startSolo(minutes: 25, goal: "A private chapter goal", activity: .reading, lockMyself: false, commitmentID: promise.id))
+            model.finishEarly()
+            let saved = await model.checkOut(.done, note: "A private note")
+            assert(saved && model.history[0].pendingUpload)
+            backend.simulateOfflineCooperation = false
+            model.syncHistory(manual: true)
+            for _ in 0..<10 where model.history[0].pendingUpload { try await Task.sleep(for: .milliseconds(30)) }
+            assert(!model.history[0].pendingUpload && (model.journal.state.cooperationOutbox ?? []).isEmpty)
+            let shared = try await backend.cooperation(tableID: table.id, afterID: nil)
+            assert(shared.progress(promise, userID: uid, at: .now) == 1)
+            assert(shared.entries.count == 1, "Linked solo work must count once in its table")
+            let entry = shared.entries[0]
+            try await backend.recordCommitment(entry)
+            let replayed = try await backend.cooperation(tableID: table.id, afterID: nil)
+            assert(replayed.entries.count == 1)
+            // Direct asynchronous participation also recovers offline without starting a timer.
+            backend.simulateOfflineCooperation = true
+            model.checkInShared(promise, outcome: .partly)
+            try await Task.sleep(for: .milliseconds(30))
+            assert(model.journal.state.cooperationOutbox?.last?.action == .entry)
+            backend.simulateOfflineCooperation = false
+            model.syncHistory(manual: true)
+            for _ in 0..<10 where !(model.journal.state.cooperationOutbox ?? []).isEmpty { try await Task.sleep(for: .milliseconds(30)) }
+            assert((model.journal.state.cooperationOutbox ?? []).isEmpty)
+        } catch { fatalError("Shared accountability integration failed: \(error)") }
+        let result = "PASS: controller overlap, early release, recovery, idempotent finish, table start/check-out snapshots, host closure isolation, account partitioning, personal commitments, offline queue and persistent retry cap, shared creation/enrollment/solo linkage/asynchronous check-ins/replay\n"
         try! result.write(to: URL.applicationSupportDirectory.appending(path: "focus-checks.txt"), atomically: true, encoding: .utf8)
     }
 }

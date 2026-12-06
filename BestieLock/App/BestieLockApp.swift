@@ -47,7 +47,11 @@ struct BestieLockApp: App {
 
     private static func makeBackend() -> BackendService {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-focusPreview") { return MockBackend() }
+        if ProcessInfo.processInfo.arguments.contains("-focusPreview") {
+            let backend = MockBackend()
+            if ProcessInfo.processInfo.arguments.contains("-previewCooperation") { backend.seedCooperationPreview() }
+            return backend
+        }
         #endif
         #if canImport(FirebaseCore) && canImport(FirebaseAuth) && canImport(FirebaseFirestore)
         // FirebaseApp.configure() runs in AppDelegate, which is created before this scene, but be safe:

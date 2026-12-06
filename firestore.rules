@@ -163,6 +163,92 @@ service cloud.firestore {
       // The last person out removes the table.
       allow delete: if signedIn() && resource.data.members == [uid()];
 
+      // ---- shared promises: explicit audience within this private table ----
+      function visiblePromise(c) {
+        return signedIn() && isMember(g)
+          && uid() in get(/databases/$(database)/documents/groups/$(g)/commitments/$(c)).data.audience;
+      }
+      function validAudience(a, owner) {
+        return a is list && a.size() >= 1 && a.size() <= 6
+          && a.toSet().size() == a.size() && owner in a
+          && get(/databases/$(database)/documents/groups/$(g)).data.members.hasAll(a);
+      }
+      function entryPeriod(c, date) {
+        let cadence = get(/databases/$(database)/documents/groups/$(g)/commitments/$(c)).data.cadence;
+        let day = math.floor(date.toMillis() / 86400000);
+        return cadence == 'One commitment' ? 0 : (cadence == 'Every day' ? day : math.floor((day + 3) / 7));
+      }
+      match /commitments/{c} {
+        allow get: if signedIn() && isMember(g)
+          && (!exists(/databases/$(database)/documents/groups/$(g)/commitments/$(c)) || uid() in resource.data.audience);
+        allow list: if signedIn() && isMember(g) && uid() in resource.data.audience;
+        allow create: if signedIn() && isMember(g)
+          && request.resource.data.keys().hasAll(['title', 'activity', 'cadence', 'target', 'ownerID', 'audience', 'archived', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['title', 'activity', 'cadence', 'target', 'ownerID', 'audience', 'archived', 'createdAt'])
+          && request.resource.data.ownerID == uid()
+          && request.resource.data.title is string && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 80
+          && request.resource.data.activity in ['Studying', 'Reading', 'Homework', 'Work', 'Personal project']
+          && request.resource.data.cadence in ['One commitment', 'Every day', 'Every week']
+          && request.resource.data.target is int && request.resource.data.target >= 1 && request.resource.data.target <= 7
+          && validAudience(request.resource.data.audience, uid())
+          && request.resource.data.archived == false && request.resource.data.createdAt == request.time;
+        allow update: if signedIn() && isMember(g) && resource.data.ownerID == uid()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['audience', 'archived'])
+          && validAudience(request.resource.data.audience, uid())
+          && resource.data.audience.hasAll(request.resource.data.audience)
+          && request.resource.data.archived is bool;
+        allow delete: if false;
+
+        match /participants/{u} {
+          allow read: if visiblePromise(c);
+          allow create: if visiblePromise(c) && u == uid()
+            && !get(/databases/$(database)/documents/groups/$(g)/commitments/$(c)).data.archived
+            && request.resource.data.keys().hasOnly(['userID', 'joinedAt'])
+            && request.resource.data.userID == uid() && request.resource.data.joinedAt == request.time;
+          allow update: if false;
+          allow delete: if signedIn() && u == uid();
+        }
+        match /entries/{e} {
+          allow read: if visiblePromise(c);
+          allow create: if visiblePromise(c)
+            && !get(/databases/$(database)/documents/groups/$(g)/commitments/$(c)).data.archived
+            && existsAfter(/databases/$(database)/documents/groups/$(g)/commitments/$(c)/participants/$(uid()))
+            && request.resource.data.keys().hasOnly(['userID', 'sourceID', 'outcome', 'occurredAt', 'period', 'minutes', 'at'])
+            && request.resource.data.userID == uid()
+            && request.resource.data.sourceID is string && request.resource.data.sourceID.matches('^[a-zA-Z0-9_.-]{1,128}$')
+            && e == uid() + '_' + request.resource.data.sourceID
+            && request.resource.data.outcome in ['done', 'partly', 'no']
+            && request.resource.data.occurredAt is timestamp
+            && request.resource.data.occurredAt <= request.time
+            && request.resource.data.occurredAt >= request.time - duration.value(14, 'd')
+            && request.resource.data.period == entryPeriod(c, request.resource.data.occurredAt)
+            && request.resource.data.minutes is int && request.resource.data.minutes >= 0 && request.resource.data.minutes <= 240
+            && request.resource.data.at == request.time
+            && getAfter(/databases/$(database)/documents/groups/$(g)/commitments/$(c)/periods/$(uid() + '_' + string(request.resource.data.period))).data.lastEntryID == e;
+          allow update: if false;
+          allow delete: if signedIn() && resource.data.userID == uid();
+        }
+        match /periods/{p} {
+          allow read: if visiblePromise(c);
+          allow create, update: if visiblePromise(c)
+            && request.resource.data.keys().hasOnly(['userID', 'period', 'done', 'partly', 'notToday', 'lastEntryID'])
+            && request.resource.data.userID == uid() && request.resource.data.period is int
+            && p == uid() + '_' + string(request.resource.data.period)
+            && validPeriodUpdate(c);
+          allow delete: if signedIn() && resource.data.userID == uid();
+        }
+        function validPeriodUpdate(c) {
+          let n = request.resource.data;
+          let path = /databases/$(database)/documents/groups/$(g)/commitments/$(c)/entries/$(n.lastEntryID);
+          let entry = getAfter(path).data;
+          return n.done is int && n.partly is int && n.notToday is int
+            && !exists(path) && entry.userID == uid() && entry.period == n.period
+            && n.done == (resource == null ? 0 : resource.data.done) + (entry.outcome == 'done' ? 1 : 0)
+            && n.partly == (resource == null ? 0 : resource.data.partly) + (entry.outcome == 'partly' ? 1 : 0)
+            && n.notToday == (resource == null ? 0 : resource.data.notToday) + (entry.outcome == 'no' ? 1 : 0);
+        }
+      }
+
       // ---- the table that is open right now: one doc, so one session at a time ----
       // Created in the same batch as the session and the host's seat. A new one can replace it only after the old one has run out.
       match /live/{x} {
