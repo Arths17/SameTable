@@ -22,7 +22,7 @@
 - Investigate StoreKit 2, premium customization/schedules/reports and optional cosmetic purchases. Core focus, basic blocking, friends and all safety features remain free. Pricing ($2.99–$4.99/month candidate) and live products require approval.
 
 ## Current handoff
-Core focus and personal commitments are committed locally. Pause at the physical-device Screen Time verification gate before treating Phase 1 as release-ready. Next engineering milestone: shared commitments with tested membership/ownership rules and no paid backend; no deployment is implied.
+Core focus and personal commitments are implemented. Physical-device Screen Time verification remains a blocking-feature release gate only; independent development continues. Next engineering milestone: shared commitments with tested membership/ownership rules and no paid backend; no deployment is implied.
 
 ## Verification record
-See docs/verification.md for commands, results and remaining manual checks. No rules deployment, push, paid services or publishing authorized.
+See docs/verification.md for commands, results and remaining manual checks. Routine commits and verified pushes to Arths17/SameTable are authorized. No rules deployment, paid services or publishing authorized. Preserve history and remote-locking; no force-pushes or branch deletions.

@@ -8,6 +8,8 @@ Native Swift/SwiftUI iOS app; existing Xcode project/target BestieLock and bundl
 - Local solo work must function offline; persist lifecycle changes before presenting success. Partition local records by account. Never upload guest history silently. Bound listeners and retries; avoid writes while focusing alone.
 - Keep warm paper/ink, green/amber/brown, native controls, Dynamic Type, VoiceOver and Reduce Motion. No emoji icons, excessive cards, glass or competitive/shaming mechanics.
 - Build app and extensions, run focused lifecycle tests and Firebase emulator rules tests. Simulator blocking is a mock; only real-device tests and distribution approval can validate Screen Time shipping readiness.
-- Commit complete milestones locally. Never push, deploy Firebase rules/indexes, publish purchases/App Store releases, spend money or destructively migrate without explicit approval. Exclude credentials and Xcode user state.
+- Commit and push every successfully implemented and tested milestone to https://github.com/Arths17/SameTable.git; verify the remote and each push. Routine pushes are authorized. Preserve existing history and remote-locking; never force-push, rewrite shared history or delete branches without approval. Never commit credentials, secrets, provisioning profiles, build artifacts or unrelated Xcode user state. Firebase rules/index deployments, purchases/App Store publication, spending and destructive migrations still require explicit approval.
 - Read targeted files, batch related changes, keep output/docs concise. Report changed/passed/remaining/needed involvement per milestone. Use subagents only when materially helpful.
 - When interacting with Cloudflare, use cf CLI unless the project has Wrangler configuration.
+
+- Screen Time physical-device verification is a release gate for blocking only; continue independent roadmap development while it remains pending. A completed push is a milestone record, not a reason to stop.
