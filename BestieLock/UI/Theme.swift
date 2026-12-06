@@ -30,6 +30,14 @@ enum Theme {
     static let ink = Color(light: 0x2B2118, dark: 0xF1E7D0)
     static let inkSoft = Color(light: 0x6B5A47, dark: 0xB9AA8E)
     static let rule = Color(light: 0x2B2118, dark: 0xF1E7D0).opacity(0.16)
+    /// Outline brown for the drawn characters and room. Stays dark in both modes so the drawings keep their ink look.
+    static let line = Color(UIColor(hex: 0x2B2118))
+    // The room
+    static let wall = Color(light: 0xE9D8B2, dark: 0x3B2B1D)
+    static let wallDeep = Color(light: 0xDCC79A, dark: 0x30231A)
+    static let floor = Color(light: 0xC99E68, dark: 0x5A4029)
+    static let wood = Color(light: 0x8A5E3B, dark: 0x6A4A31)
+    static let cloth = Color(light: 0x1E3A2B, dark: 0x2F5E46)
 
     // MARK: Type (system fonts scale with Dynamic Type; Caveat is bundled, SIL OFL)
     static let display = Font.system(.largeTitle, design: .serif).weight(.bold)
@@ -70,7 +78,7 @@ struct HandCut: Shape {
     var seed: String
     func path(in rect: CGRect) -> Path {
         var g = Seeded(seed)
-        func r() -> CGFloat { CGFloat.random(in: 5...12, using: &g) }
+        func r() -> CGFloat { CGFloat.random(in: 14...22, using: &g) }
         return UnevenRoundedRectangle(topLeadingRadius: r(), bottomLeadingRadius: r(), bottomTrailingRadius: r(), topTrailingRadius: r()).path(in: rect)
     }
 }
@@ -145,6 +153,7 @@ struct GoalCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.card, in: HandCut(seed: seed))
         .overlay(HandCut(seed: seed).stroke(Theme.rule, lineWidth: 1))
+        .overlay(HandCut(seed: seed).stroke(Theme.ink.opacity(0.14), lineWidth: 1).offset(x: 1.6, y: 1.8))   // a slightly misregistered second ink line
         .shadow(color: .black.opacity(0.10), radius: 0, x: 2, y: 3)
         .rotationEffect(.degrees(seed.wobble * 1.4))
         .accessibilityElement(children: .combine)

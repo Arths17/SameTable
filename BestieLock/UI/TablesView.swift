@@ -52,7 +52,7 @@ struct TablesView: View {
                                     if model.isOpen(t) { Image(systemName: "lightbulb.fill").foregroundStyle(Theme.amber).accessibilityLabel("A table is open") }
                                 }
                                 Text(line(t)).font(model.isOpen(t) ? Theme.hand(24) : .subheadline).foregroundStyle(model.isOpen(t) ? Theme.ink : Theme.inkSoft)
-                                HStack(spacing: -6) { ForEach(t.members.prefix(6)) { Initials(name: $0.displayName) } }
+                                NookScene(level: model.nookLevel(t), seats: model.nookSeats(t), compact: true, lampOn: model.isOpen(t), label: model.nookLabel(t))
                                 PencilLine(seed: t.id).stroke(Theme.rule, lineWidth: 1.4).frame(height: 5).padding(.top, Theme.Space.xs)
                             }
                             .padding(.leading, CGFloat(i % 2) * 6)   // not quite lined up

@@ -32,16 +32,14 @@ struct TableView: View {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 Text(t.name).font(Theme.display).foregroundStyle(Theme.ink)
 
+                NookScene(level: model.nookLevel(t), seats: model.nookSeats(t), lampOn: live != nil, label: model.nookLabel(t))
                 if let live {
-                    VStack(alignment: .leading, spacing: Theme.Space.s) {
-                        TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                            Text("Open until \(TimeText.time(live.endsAt)) · \(TimeText.words(live.endsAt.timeIntervalSince(ctx.date))) left")
-                                .font(.subheadline.weight(.medium)).foregroundStyle(Theme.inkSoft)
-                        }
-                        ForEach(live.seats) { s in
-                            TableSeat(name: model.name(of: s.id), goal: s.goal, status: status(s, live), here: model.isHere(s),
-                                      streak: model.streak(for: s.id, in: t), seed: s.id + live.id)
-                        }
+                    TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                        Text("Open until \(TimeText.time(live.endsAt)) · \(TimeText.words(live.endsAt.timeIntervalSince(ctx.date))) left")
+                            .font(.subheadline.weight(.medium)).foregroundStyle(Theme.inkSoft)
+                    }
+                    ForEach(live.seats.filter { $0.outcome != .pending }) { s in
+                        Text("\(model.name(of: s.id)): \(status(s, live))").font(Theme.hand(22)).foregroundStyle(Theme.ink)
                     }
                     if seated {
                         Button("Back to your chair") { model.studyHidden = false }.buttonStyle(AmberButtonStyle())
@@ -55,7 +53,7 @@ struct TableView: View {
                         Text("Nobody's here yet. Be the first.").font(Theme.hand(30, relativeTo: .title)).foregroundStyle(Theme.ink).rotationEffect(.degrees(-1))
                         Text("Start a session and everyone at the table can see you pulled up a chair.").foregroundStyle(Theme.inkSoft)
                     }
-                    .padding(.vertical, Theme.Space.m)
+                    .padding(.vertical, Theme.Space.s)
                     Button("Pull up a chair") { showChair = true }.buttonStyle(AmberButtonStyle())
                 }
 

@@ -48,23 +48,16 @@ struct StudyingView: View {
                 }
                 Text("until \(TimeText.time(p.endsAt))").foregroundStyle(Theme.inkSoft)
 
-                GoalCard(title: "You're finishing", text: p.goal, seed: p.sessionId)
-                    .offset(x: seated || reduceMotion ? 0 : -420).opacity(seated || !reduceMotion ? 1 : 0)
+                if let table {
+                    NookScene(level: model.nookLevel(table), seats: model.nookSeats(table), lampOn: seated, highlight: model.me?.id, arrived: seated,
+                              label: model.nookLabel(table))
+                }
 
                 if p.lockedMyself {
                     Label {
                         Text(model.lockProblem.map { "Your lock didn't go up: \($0)" } ?? "Your study apps are locked until \(TimeText.time(p.endsAt)). You chose this.")
                             .font(.subheadline).foregroundStyle(Theme.ink)
                     } icon: { Image(systemName: model.lockProblem == nil ? "lock" : "exclamationmark.triangle").foregroundStyle(Theme.amber) }
-                }
-
-                if let live = table?.live, live.id == p.sessionId {
-                    SectionLabel("At the table").padding(.top, Theme.Space.s)
-                    ForEach(live.seats) { s in
-                        TableSeat(name: model.name(of: s.id), goal: s.goal,
-                                  status: s.outcome == .pending ? (model.isHere(s) ? "here" : "stepped away") : s.outcome.label,
-                                  here: model.isHere(s), streak: table.map { model.streak(for: s.id, in: $0) } ?? 0, seed: s.id + live.id)
-                    }
                 }
 
                 Button("I'm done early") { if p.lockedMyself { showEndEarly = true } else { checkingOut = true } }
@@ -123,6 +116,7 @@ struct CheckOutForm: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 Text(model.now >= p.endsAt ? "Time. Did you finish it?" : "Before you go: did you finish it?").font(Theme.display).foregroundStyle(Theme.ink)
+                HStack { Spacer(); NibView(mood: outcome == .done ? .happy : outcome == .partly ? .shrug : outcome == .no ? .sigh : .idle, cover: NibPalette.index(for: model.me?.id ?? ""), size: 96); Spacer() }
                 GoalCard(title: "You said", text: p.goal, seed: p.sessionId)
                 ForEach([Outcome.done, .partly, .no], id: \.self) { o in
                     Button { outcome = o } label: {

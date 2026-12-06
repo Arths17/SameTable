@@ -33,7 +33,9 @@ Other apps are strangers in silent rooms (Orbit study room), "leave the app and 
 - Removed: permissions, groupPermissions, activeBlocks, unblockRequests, blocks, relay, push extension, consent screens.
 - No push. A friend with the app closed sees a nudge when they open it.
 
-## Look: late-night library
+## Look: late-night library (now with Nib)
+- Each person is **Nib**, a small book creature with page-ear flaps, a spine, a title plate and a bookmark tail, drawn in code (`UI/Character.swift`). Its mood follows how you're doing. The table screen is a **nook** that grows with the group's streak (0 bare, 3 rug, 7 plant, 14 bookshelf, 30 window and fairy lights). Wardrobe and unlocks (30 min, 2, 5, 10 h of study) come later.
+
 - Cream paper `#F1E7D0`, deep green `#1E3A2B` (table, primary buttons), amber `#D9902F` (lamp, "here now"), brown ink `#2B2118`. "Lights low" dark mode keeps green and amber on dark brown `#17110C`.
 - Paper grain drawn in code, a soft amber lamp glow behind the table. No purple or blue gradients, no glass cards, no sparkles, no emoji icons. SF Symbols only.
 - Type: New York serif for headings, SF for body, monospaced digits for time, **Caveat** (SIL OFL, bundled with its licence file) for handwritten accents only: goals, cheers, recap notes. Everything else scales with Dynamic Type.
@@ -50,3 +52,23 @@ Not in v1. If ever built, it needs all of this first:
 - **App Review guideline 1.2** (user-generated content): a way to report, timely action on reports, a way to block abusive users, and published contact details. The wording changes between versions, so reread the live guidelines before building.
 - **A human has to act on reports.** On Spark there is no server to moderate automatically. If nobody can review reports quickly, we don't ship this.
 - Rate limits and matching rules would have to live in Firestore rules, and are weaker than a server.
+
+## Phase 2 idea only (not built): universities
+Not in v1. Ideas, smallest first:
+1. **School tag** on a profile. Optional, shown only to people at your tables.
+2. **School tables** for a campus or a class. Joined by invite or class code, never listed publicly.
+3. **Campus streak**: one shared number for days in a row that anyone at the school studied. No individual rankings, ever.
+4. **Optional .edu verification** with Firebase's free email-link check. Rules can read `email_verified` and the email domain, so no server is needed. Other countries use other domains (.ac.uk and so on), so it needs an allow-list.
+
+**Safety design:** opt-in and off by default; 18+ confirmed at opt-in (self-declared, so not proof); nicknames or first names only; report and block on every person and table; preset cheers only in school tables (no free chat); contact details published. App Review guideline 1.2 (user-generated content) needs a way to report, timely action, a way to block, and contact info. A person has to read reports, because Spark has no server to moderate.
+
+**Spark limits:** a campus streak is one document many people write, and Firestore handles about one write a second per document. Fine for a few dozen people, a problem for hundreds. It would need sharded counters, which cost more writes. Reads grow with campus size too, so school tables stay small (6 seats) and only the streak is shared. A big campus would outgrow the free plan.
+
+**What could go wrong:**
+- Strangers on a campus are still strangers, which brings in the 1.2 duties and harassment risk.
+- Many students are under 18, and a self-declared age doesn't stop them.
+- Campus streaks can pressure people or be gamed with fake sessions.
+- A school tag can out someone's school to people they didn't choose.
+- Graduates keep .edu addresses for a while, and addresses can be shared.
+- Schools may ask how student data is handled. We'd need a privacy policy first.
+- If nobody can review reports quickly, this shouldn't ship.

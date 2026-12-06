@@ -18,6 +18,9 @@ struct SettingsView: View {
                 Text("Optional. When you start a session you can lock these apps on this phone, and only you can start or end it. The list stays on this phone. Nobody else can lock, unlock or see your apps.")
             }
 
+            #if DEBUG
+            Section { NavigationLink("Nib gallery") { NibGalleryView() } } header: { SectionLabel("Debug") }
+            #endif
             Section {
                 LabeledContent("Username", value: "@\(model.me?.username ?? "")")
                 LabeledContent("Invite code", value: model.snapshot.inviteCode)

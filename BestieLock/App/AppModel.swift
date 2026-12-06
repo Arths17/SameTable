@@ -101,6 +101,38 @@ final class AppModel {
         return (seenSessions.contains(p.sessionId) || t.live != nil) ? .needsCheckOut : .studying
     }
 
+    // MARK: Nibs and the nook
+
+    func nookSeats(_ t: StudyTable) -> [NookSeatInfo] {
+        let live = t.live.flatMap { $0.isOpen(at: now) ? $0 : nil }
+        return t.members.map { m in
+            let seat = live?.seat(of: m.id)
+            var mood = NibMood.idle
+            var pencil = false
+            if let seat {
+                switch seat.outcome {
+                case .done: mood = .happy
+                case .partly: mood = .shrug
+                case .no: mood = .sigh
+                case .pending:
+                    let here = isHere(seat)
+                    mood = here ? ((m.id == me?.id && phase != .needsCheckOut) || m.id != me?.id ? .focused : .idle) : .sleepy
+                    pencil = here
+                }
+            }
+            return NookSeatInfo(id: m.id, name: m.id == me?.id ? "You" : m.displayName, goal: seat?.goal, mood: mood,
+                                cover: NibPalette.index(for: m.id), present: seat != nil, pencil: pencil)
+        }
+    }
+    /// Placeholder until the table's own streak document exists: the best current streak among its members.
+    func nookLevel(_ t: StudyTable) -> Int {
+        NookScene.level(forDays: t.members.map { streak(for: $0.id, in: t) }.max() ?? 0)
+    }
+    func nookLabel(_ t: StudyTable) -> String {
+        let seats = nookSeats(t).filter(\.present)
+        return "\(t.name) nook. " + (seats.isEmpty ? "Nobody is here." : seats.map { "\($0.name): \($0.goal ?? "here")" }.joined(separator: ". "))
+    }
+
     // MARK: Time and the heartbeat
 
     private func tick() {
