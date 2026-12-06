@@ -1,5 +1,18 @@
 import SwiftUI
 
+/// What I'm doing at a table right now. Kept on this phone so a check-out is never lost, even if the table closes.
+struct Participation: Codable, Equatable {
+    var tableId: String
+    var tableName: String
+    var sessionId: String
+    var goal: String
+    var joinedAt: Date
+    var startedAt: Date
+    var plannedMinutes: Int
+    var lockedMyself: Bool
+    var endsAt: Date { startedAt.addingTimeInterval(TimeInterval(plannedMinutes * 60)) }
+}
+
 @Observable
 final class AppModel {
     let backend: BackendService
@@ -10,30 +23,31 @@ final class AppModel {
     private(set) var authorization: BlockingAuthorization
     /// Shown as a banner. Cleared by the UI.
     var errorText: String?
-    /// Set when a block arrives, so the locked screen can come up once.
-    var presentedBlockId: String?
-    var showLocked = false
-    /// Why shields couldn't go up (e.g. no apps chosen), shown on the locked screen.
-    private(set) var applyProblem: String?
-    private var appliedKey = ""
-    /// Locks the user tapped "accept" on. Only used when SharedConfig.tapToAccept is on.
-    private(set) var acceptedBlockIds: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "acceptedBlocks") ?? [])
+    /// Set while I'm sitting at a table (until I check out).
+    private(set) var participation: Participation? {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(participation), forKey: "participation") }
+    }
+    /// Why my own lock couldn't go up (e.g. no apps chosen).
+    private(set) var lockProblem: String?
+    /// The studying screen is tucked away (I went back to the table list). The session carries on.
+    var studyHidden = false
+    private var promptedCheckOut: String?
+    private var watchers: [String: String] = [:]
+    private var lastBeatSent = Date.distantPast
     private var ticker: Task<Void, Never>?
 
     init(backend: BackendService, blocking: BlockingService) {
         self.backend = backend
         self.blocking = blocking
         self.authorization = blocking.authorization
+        if let d = UserDefaults.standard.data(forKey: "participation") { participation = try? JSONDecoder().decode(Participation.self, from: d) }
     }
 
     func start() {
         backend.start { [weak self] snap in
             guard let self else { return }
             self.snapshot = snap
-            #if canImport(FamilyControls) && canImport(ManagedSettings) && canImport(DeviceActivity)
-            SharedStore.blockingEnabled = snap.blockingEnabled
-            #endif
-            self.reconcile()
+            self.adoptSeatIfNeeded()
         }
         ticker?.cancel()
         ticker = Task { [weak self] in
@@ -49,130 +63,159 @@ final class AppModel {
     var isAuthed: Bool { snapshot.signedIn }
     var signedIn: Bool { snapshot.signedIn && snapshot.me != nil }
     var needsUsername: Bool { signedIn && (snapshot.me?.username.isEmpty ?? true) }
-
-    func retrySetup() {
-        run { [self] in try await backend.finishProfile() }
-    }
     var me: UserProfile? { snapshot.me }
+    var tables: [StudyTable] { snapshot.tables.filter { !$0.iAmInvited } }
+    var tableInvites: [StudyTable] { snapshot.tables.filter { $0.iAmInvited } }
 
     var friends: [Friend] { snapshot.friends.filter { $0.state == .accepted } }
     var incomingRequests: [Friend] { snapshot.friends.filter { $0.state == .incomingRequest } }
     var outgoingRequests: [Friend] { snapshot.friends.filter { $0.state == .outgoingRequest } }
-
     func friend(_ id: String) -> Friend? { snapshot.friends.first { $0.id == id } }
-    func name(of id: String) -> String { friend(id)?.profile.displayName ?? "Someone" }
+    func name(of id: String) -> String {
+        if id == me?.id { return "You" }
+        return friend(id)?.profile.displayName ?? snapshot.tables.lazy.flatMap(\.members).first { $0.id == id }?.displayName ?? "Someone"
+    }
+    func table(_ id: String) -> StudyTable? { snapshot.tables.first { $0.id == id } }
 
-    /// The block that is on my phone right now (running, even if paused).
-    var blockOnMe: Block? {
-        guard let me else { return nil }
-        return snapshot.blocks.first { $0.toId == me.id && $0.isRunning(at: now) }
+    /// Someone at this table is sitting down right now.
+    func isOpen(_ t: StudyTable) -> Bool { t.live?.isOpen(at: now) == true }
+    /// A friend counts as here if their phone said so recently (or they just sat down).
+    func isHere(_ seat: Seat) -> Bool {
+        guard seat.outcome == .pending else { return false }
+        if seat.id == me?.id { return participation != nil }
+        let last = seat.lastBeat ?? seat.joinedAt
+        return now.timeIntervalSince(last) < TableRules.hereWindow
     }
-    func blockFromMe(to id: String) -> Block? {
-        guard let me else { return nil }
-        return snapshot.blocks.first { $0.fromId == me.id && $0.toId == id && $0.isRunning(at: now) }
-    }
-    func pendingRequest(for blockId: String) -> UnblockRequest? {
-        snapshot.requests.first { $0.blockId == blockId && $0.status == .pending }
-    }
-    /// Requests where I'm the partner who has to answer.
-    var requestsForMe: [UnblockRequest] {
-        guard let me else { return [] }
-        return snapshot.requests.filter { req in
-            req.toId == me.id && req.status == .pending
-                && snapshot.blocks.contains { $0.id == req.blockId && $0.isRunning(at: now) }
-        }
-    }
-    var emergencyLeft: Int { max(0, BlockRules.emergencyUnblocksPerDay - snapshot.emergencyUsedToday) }
+    func streak(for id: String, in t: StudyTable) -> Int { t.streaks[id]?.current(today: TableRules.utcDay(now)) ?? 0 }
 
-    // MARK: Time and device state
+    enum Phase { case studying, needsCheckOut }
+    var phase: Phase? {
+        guard let p = participation else { return nil }
+        let open = table(p.tableId).map { $0.live?.id == p.sessionId } ?? false
+        return (now < p.endsAt && open) ? .studying : .needsCheckOut
+    }
+
+    // MARK: Time and the heartbeat
 
     private func tick() {
         now = .now
+        if let p = participation, phase == .studying, now.timeIntervalSince(lastBeatSent) >= TableRules.heartbeatSeconds {
+            lastBeatSent = now
+            Task { try? await backend.beat(tableId: p.tableId, sessionId: p.sessionId) }   // refused or offline: just try next time
+        }
+        // When the time is up, bring the check-out question back once.
+        if let p = participation, phase == .needsCheckOut, promptedCheckOut != p.sessionId { promptedCheckOut = p.sessionId; studyHidden = false }
+        reconcileLock()
         #if canImport(FamilyControls) && canImport(ManagedSettings) && canImport(DeviceActivity)
         if AppConfig.useRealBlocking && blocking is ScreenTimeBlockingService { ShieldController.expireIfNeeded(now: now) }
         #endif
-        reconcile()
     }
 
-    /// Makes the phone match the data: shields up for a live block, down otherwise.
-    func reconcile() {
-        // Never drop a shield on an empty or half-loaded snapshot (app just launched, offline, signed out).
-        guard let me, snapshot.blocksLoaded else { return }
-        let live = snapshot.blocks.first { $0.toId == me.id && $0.isRunning(at: now) }
-        guard let b = live, snapshot.blockingEnabled else {
+    /// If I'm seated at a pending seat the phone doesn't know about (new install, cleared data), pick it back up.
+    private func adoptSeatIfNeeded() {
+        guard participation == nil, let me else { return }
+        for t in snapshot.tables {
+            if let live = t.live, live.isOpen(at: now), let seat = live.seat(of: me.id), seat.outcome == .pending {
+                participation = Participation(tableId: t.id, tableName: t.name, sessionId: live.id, goal: seat.goal, joinedAt: seat.joinedAt,
+                                              startedAt: live.startedAt, plannedMinutes: live.plannedMinutes, lockedMyself: seat.lockedMyself)
+                return
+            }
+        }
+    }
+
+    // MARK: Pull up a chair
+
+    func startSession(table t: StudyTable, minutes: Int, goal: String, lockMyself: Bool) async -> Bool {
+        let lock = lockMyself && blocking.selectionCount(for: .mine) > 0
+        let ok = await attempt { [self] in
+            let sid = try await backend.startSession(tableId: t.id, minutes: minutes, goal: goal, lockedMyself: lock)
+            begin(t, sid, goal: goal, minutes: minutes, startedAt: .now, lock: lock)
+        }
+        return ok
+    }
+
+    func sitDown(table t: StudyTable, goal: String, lockMyself: Bool) async -> Bool {
+        guard let live = t.live else { return false }
+        let lock = lockMyself && blocking.selectionCount(for: .mine) > 0
+        return await attempt { [self] in
+            let sid = try await backend.sitDown(tableId: t.id, goal: goal, lockedMyself: lock)
+            begin(t, sid, goal: goal, minutes: live.plannedMinutes, startedAt: live.startedAt, lock: lock)
+        }
+    }
+
+    private func begin(_ t: StudyTable, _ sid: String, goal: String, minutes: Int, startedAt: Date, lock: Bool) {
+        participation = Participation(tableId: t.id, tableName: t.name, sessionId: sid,
+                                      goal: goal.trimmingCharacters(in: .whitespacesAndNewlines), joinedAt: .now,
+                                      startedAt: startedAt, plannedMinutes: minutes, lockedMyself: lock)
+        lastBeatSent = .now
+        studyHidden = false
+        reconcileLock()
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+    }
+
+    func checkOut(_ outcome: Outcome, note: String) async -> Bool {
+        guard let p = participation else { return true }
+        let studied = Int(min(now, p.endsAt).timeIntervalSince(p.joinedAt) / 60)
+        let ok = await attempt { [backend] in
+            try await backend.checkOut(tableId: p.tableId, sessionId: p.sessionId, outcome: outcome, note: note, studiedMinutes: studied)
+        }
+        if ok { participation = nil; reconcileLock() }
+        return ok
+    }
+
+    /// Friends' "still here" beats are only read while a screen that shows them is open.
+    func watch(_ tableId: String, token: String, on: Bool) {
+        if on { watchers[token] = tableId } else { watchers[token] = nil }
+        backend.watchTable(watchers.values.first)
+    }
+
+    func closeTable(_ id: String) { run { [self] in try await backend.closeTable(tableId: id) } }
+
+    // MARK: My own lock (Screen Time on THIS phone only)
+
+    /// Makes the phone match what I chose: my shield is up only while I'm studying and chose "lock myself".
+    func reconcileLock() {
+        guard let p = participation, p.lockedMyself, phase == .studying else {
             if blocking.appliedBlock != nil { blocking.clear() }
-            appliedKey = ""
-            applyProblem = nil
+            lockProblem = nil
             return
         }
-        if SharedConfig.tapToAccept && !acceptedBlockIds.contains(b.id) {
-            if presentedBlockId != b.id { presentedBlockId = b.id; showLocked = true }
-            return   // waiting for the tap
-        }
-        let key = "\(b.id)|\(b.pausedUntil?.timeIntervalSince1970 ?? 0)|\(b.isPaused(at: now))"
-        if key != appliedKey {
-            let applied = AppliedBlock(blockId: b.id, scope: b.groupId.map { .group($0) } ?? .blocker(b.fromId),
-                                       senderName: name(of: b.fromId), expiresAt: b.expiresAt, message: b.message,
-                                       pausedUntil: b.pausedUntil)
-            do {
-                if b.isPaused(at: now), let until = b.pausedUntil {
-                    try blocking.pause(applied, until: until)
-                } else {
-                    try blocking.apply(applied)
-                }
-                applyProblem = nil
-            } catch {
-                applyProblem = error.localizedDescription
-            }
-            appliedKey = key
-        }
-        if presentedBlockId != b.id && !b.isPaused(at: now) {
-            presentedBlockId = b.id
-            showLocked = true
-        }
+        guard blocking.appliedBlock?.blockId != p.sessionId else { return }
+        do {
+            try blocking.apply(AppliedBlock(blockId: p.sessionId, scope: .mine, tableName: p.tableName, expiresAt: p.endsAt, goal: p.goal))
+            lockProblem = nil
+        } catch { lockProblem = error.localizedDescription }
     }
 
-    var waitingForAccept: Block? {
-        guard SharedConfig.tapToAccept, let b = blockOnMe, !acceptedBlockIds.contains(b.id) else { return nil }
-        return b
-    }
-
-    func accept(_ block: Block) {
-        acceptedBlockIds.insert(block.id)
-        UserDefaults.standard.set(Array(acceptedBlockIds), forKey: "acceptedBlocks")
-        appliedKey = ""
-        reconcile()
-    }
+    /// Ending early while locked myself: the screen makes me wait, then this lets go.
+    func endLockEarly() { blocking.clear() }
 
     func signOut() {
         blocking.clear()
-        appliedKey = ""
+        participation = nil
         backend.signOut()
     }
 
     func deleteAccount(password: String) async -> Bool {
         let ok = await attempt { [backend] in try await backend.deleteAccount(password: password) }
-        if ok { blocking.clear(); appliedKey = "" }
+        if ok { blocking.clear(); participation = nil }
         return ok
     }
 
     func refreshAuthorizationOnForeground() {
-        let worse = blocking.refreshAuthorization()
+        _ = blocking.refreshAuthorization()
         authorization = blocking.authorization
-        if worse { Task { try? await backend.reportScreenTimeRevoked() } }
-        reconcile()
+        reconcileLock()
     }
 
-    func requestScreenTimeAccess() async {
-        authorization = await blocking.requestAuthorization()
-    }
+    func requestScreenTimeAccess() async { authorization = await blocking.requestAuthorization() }
+
+    func retrySetup() { run { [self] in try await backend.finishProfile() } }
 
     // MARK: Actions
 
     func run(_ work: @escaping () async throws -> Void) {
-        Task {
-            do { try await work() } catch { errorText = error.localizedDescription }
-        }
+        Task { do { try await work() } catch { errorText = error.localizedDescription } }
     }
 
     /// Same as `run` but lets the caller know if it worked (for dismissing sheets).

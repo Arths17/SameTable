@@ -87,7 +87,6 @@ nonisolated enum ShieldController {
     static func scheduleEnd(for block: AppliedBlock, from start: Date = .now) throws {
         let name = endActivity(block.blockId)
         center.stopMonitoring([name])
-        guard !block.isIndefinite else { return }
         try center.startMonitoring(name, during: schedule(from: start, to: block.expiresAt), events: [:])
     }
 
@@ -137,7 +136,7 @@ nonisolated enum ShieldController {
     /// Safety net, called whenever any of our code runs: if the block is over, take the shield down.
     @discardableResult
     static func expireIfNeeded(now: Date = .now) -> Bool {
-        guard let b = SharedStore.activeBlock, !b.isIndefinite, b.expiresAt <= now else { resumeIfPauseOver(now: now); return false }
+        guard let b = SharedStore.activeBlock, b.expiresAt <= now else { resumeIfPauseOver(now: now); return false }
         lower()
         return true
     }

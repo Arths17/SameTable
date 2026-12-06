@@ -4,7 +4,6 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        @Bindable var model = model
         Group {
             if !model.isAuthed {
                 SignInView()
@@ -16,8 +15,10 @@ struct RootView: View {
                 MainTabs()
             }
         }
-        .background(Theme.paper.ignoresSafeArea())
-        .fullScreenCover(isPresented: $model.showLocked) { LockedView() }
+        .background(PaperBackground())
+        .fullScreenCover(isPresented: Binding(
+            get: { model.signedIn && model.participation != nil && !model.studyHidden },
+            set: { if !$0 { model.studyHidden = true } })) { StudyingView() }
         .overlay(alignment: .top) { ErrorBanner() }
     }
 }
@@ -26,20 +27,20 @@ struct RootView: View {
 struct FinishingAccountView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
             Spacer()
             if let err = model.snapshot.setupError {
                 Text("Couldn't finish your account").font(Theme.display).foregroundStyle(Theme.ink)
-                Text(err).foregroundStyle(Theme.slate)
+                Text(err).foregroundStyle(Theme.inkSoft)
                 Button("Try again") { model.retrySetup() }.buttonStyle(PrimaryButtonStyle())
             } else {
                 ProgressView()
-                Text("Finishing your account…").font(Theme.title).foregroundStyle(Theme.ink)
+                Text("Setting out your chair…").font(Theme.title).foregroundStyle(Theme.ink)
             }
             Button("Sign out") { model.signOut() }.buttonStyle(QuietButtonStyle())
             Spacer()
         }
-        .padding(24)
+        .padding(Theme.Space.xl)
     }
 }
 
@@ -54,10 +55,10 @@ struct ErrorBanner: View {
         if let text = model.errorText {
             Text(text)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.onLatch)
-                .padding(12)
+                .foregroundStyle(Color(light: 0x2B2118, dark: 0x1A120A))
+                .padding(Theme.Space.m)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.latch)
+                .background(Theme.amber)
                 .onTapGesture { model.errorText = nil }
                 .task(id: text) {
                     try? await Task.sleep(for: .seconds(4))
@@ -74,17 +75,14 @@ struct MainTabs: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         TabView {
+            NavigationStack { TablesView() }
+                .tabItem { Label("Tables", systemImage: "chair.lounge") }
+                .badge(model.tableInvites.count)
             NavigationStack { FriendsView() }
                 .tabItem { Label("Friends", systemImage: "person.2") }
-                .badge(model.incomingRequests.count + model.requestsForMe.count)
-            NavigationStack { GroupsView() }
-                .tabItem { Label("Groups", systemImage: "person.3") }
-                .badge(model.snapshot.groups.filter { $0.iAmInvited }.count)
-            NavigationStack { HistoryView() }
-                .tabItem { Label("History", systemImage: "clock") }
+                .badge(model.incomingRequests.count)
             NavigationStack { SettingsView() }
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
-        .task { AppDelegate.requestPushPermission() }
     }
 }

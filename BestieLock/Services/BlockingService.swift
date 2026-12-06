@@ -99,7 +99,7 @@ private struct MockPicker: View {
                 HStack {
                     Text(app).foregroundStyle(Theme.ink)
                     Spacer()
-                    if chosen.contains(app) { Image(systemName: "checkmark").foregroundStyle(Theme.latch) }
+                    if chosen.contains(app) { Image(systemName: "checkmark").foregroundStyle(Theme.green) }
                 }
             }
             .accessibilityAddTraits(chosen.contains(app) ? .isSelected : [])

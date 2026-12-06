@@ -19,7 +19,7 @@ struct BestieLockApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
-                .tint(Theme.latch)
+                .tint(Theme.green)
                 .onAppear { model.start() }
                 .onOpenURL { model.handle(url: $0) }
                 .onChange(of: scenePhase) { _, phase in
@@ -33,9 +33,7 @@ struct BestieLockApp: App {
         // FirebaseApp.configure() runs in AppDelegate, which is created before this scene, but be safe:
         if FirebaseApp.app() == nil { FirebaseApp.configure() }
         FirebaseBackend.useEmulatorIfAsked()
-        let backend = FirebaseBackend()
-        AppDelegate.onPushToken = { [weak backend] in backend?.registerDevice(token: $0) }
-        return backend
+        return FirebaseBackend()
         #else
         return MockBackend()
         #endif

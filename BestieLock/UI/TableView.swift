@@ -1,0 +1,137 @@
+import SwiftUI
+
+/// One table: who's here, pull up a chair, cheer people on, this week.
+struct TableView: View {
+    let tableId: String
+    @Environment(AppModel.self) private var model
+    @State private var showChair = false
+    @State private var confirmLeave = false
+    @State private var sent: Set<String> = []
+
+    private static let cheers = ["You've got this.", "One more page.", "Proud of you.", "Saving your seat."]
+    private static let nudges = ["Your chair's getting cold.", "Coming tonight?", "Pencils up!", "Table's open. Join us?"]
+
+    var body: some View {
+        if let t = model.table(tableId) {
+            content(t)
+        } else {
+            Text("This table is gone.").foregroundStyle(Theme.inkSoft).frame(maxWidth: .infinity, maxHeight: .infinity).background(PaperBackground())
+        }
+    }
+
+    private func status(_ s: Seat, _ live: LiveSession) -> String {
+        if s.outcome != .pending { return s.outcome.label + (s.note.isEmpty ? "" : ": \(s.note)") }
+        let mins = max(0, Int(model.now.timeIntervalSince(s.joinedAt) / 60))
+        return model.isHere(s) ? "here for \(TimeLabel.minutes(mins))" : "stepped away"
+    }
+
+    @ViewBuilder private func content(_ t: StudyTable) -> some View {
+        let live = t.live.flatMap { $0.isOpen(at: model.now) ? $0 : nil }
+        let seated = model.participation?.tableId == t.id && model.participation?.sessionId == live?.id
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.l) {
+                Text(t.name).font(Theme.display).foregroundStyle(Theme.ink)
+
+                if let live {
+                    VStack(alignment: .leading, spacing: Theme.Space.s) {
+                        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                            Text("Open until \(TimeText.time(live.endsAt)) · \(TimeText.words(live.endsAt.timeIntervalSince(ctx.date))) left")
+                                .font(.subheadline.weight(.medium)).foregroundStyle(Theme.inkSoft)
+                        }
+                        ForEach(live.seats) { s in
+                            TableSeat(name: model.name(of: s.id), goal: s.goal, status: status(s, live), here: model.isHere(s),
+                                      streak: model.streak(for: s.id, in: t), seed: s.id + live.id)
+                        }
+                    }
+                    if seated {
+                        Button("Back to your chair") { model.studyHidden = false }.buttonStyle(AmberButtonStyle())
+                    } else {
+                        Button("Sit down") { showChair = true }.buttonStyle(AmberButtonStyle())
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: Theme.Space.s) {
+                        Text("Nobody's here yet. Be the first.").font(Theme.hand(30, relativeTo: .title)).foregroundStyle(Theme.ink).rotationEffect(.degrees(-1))
+                        Text("Start a session and everyone at the table can see you pulled up a chair.").foregroundStyle(Theme.inkSoft)
+                    }
+                    .padding(.vertical, Theme.Space.m)
+                    Button("Pull up a chair") { showChair = true }.buttonStyle(AmberButtonStyle())
+                }
+
+                SectionLabel("Your people").padding(.top, Theme.Space.m)
+                ForEach(t.members) { m in
+                    HStack(spacing: Theme.Space.m) {
+                        Initials(name: m.displayName)
+                        VStack(alignment: .leading) {
+                            Text(m.id == model.me?.id ? "\(m.displayName) (you)" : m.displayName).foregroundStyle(Theme.ink)
+                            let n = model.streak(for: m.id, in: t)
+                            Text(n > 0 ? "\(n) day\(n == 1 ? "" : "s") in a row" : "no streak yet").font(.footnote).foregroundStyle(Theme.inkSoft)
+                        }
+                        Spacer()
+                        if m.id != model.me?.id {
+                            Menu {
+                                Section("Cheer") { ForEach(Self.cheers, id: \.self) { send(.cheer, $0, to: m, in: t) } }
+                                Section("Nudge") { ForEach(Self.nudges, id: \.self) { send(.nudge, $0, to: m, in: t) } }
+                            } label: {
+                                Image(systemName: sent.contains(m.id) ? "checkmark" : "paperplane").frame(width: Theme.minTap, height: Theme.minTap)
+                            }
+                            .accessibilityLabel("Cheer or nudge \(m.displayName)")
+                        }
+                    }
+                    .frame(minHeight: Theme.minTap)
+                }
+                ForEach(t.invited) { m in
+                    Text("\(m.displayName) hasn't said yes yet").font(.footnote).foregroundStyle(Theme.inkSoft)
+                }
+                Text("Cheers and nudges are only messages. Nobody can do anything to your phone.").font(.footnote).foregroundStyle(Theme.inkSoft)
+
+                if !t.notes.isEmpty {
+                    SectionLabel("Notes for you").padding(.top, Theme.Space.m)
+                    ForEach(t.notes.prefix(8)) { n in
+                        HStack(alignment: .top) {
+                            Image(systemName: n.kind == .cheer ? "hand.thumbsup" : "bell").foregroundStyle(Theme.amber)
+                            VStack(alignment: .leading) {
+                                Text(n.text).font(Theme.hand(24)).foregroundStyle(Theme.ink)
+                                Text("\(model.name(of: n.fromId)) · \(n.at.formatted(.relative(presentation: .named)))").font(.footnote).foregroundStyle(Theme.inkSoft)
+                            }
+                            Spacer()
+                            Button { model.run { try await model.backend.deleteNote(n.id, in: t.id) } } label: { Image(systemName: "xmark").frame(width: Theme.minTap, height: Theme.minTap) }
+                                .accessibilityLabel("Throw away this note")
+                        }
+                        .rotationEffect(.degrees(n.id.wobble * 0.7))
+                    }
+                }
+
+                NavigationLink { RecapView(tableId: t.id) } label: {
+                    HStack { Text("This week at the table").font(Theme.headline); Spacer(); Image(systemName: "chevron.right") }
+                        .foregroundStyle(Theme.ink).frame(minHeight: Theme.minTap)
+                }
+                .padding(.top, Theme.Space.m)
+            }
+            .padding(Theme.Space.xl)
+        }
+        .background(PaperBackground(lamp: live == nil ? 0.2 : 0.8))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            Menu {
+                if let live, live.hostId == model.me?.id { Button("Close this session for everyone", role: .destructive) { model.closeTable(t.id) } }
+                Button("Leave this table", role: .destructive) { confirmLeave = true }
+            } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Table options")
+        }
+        .confirmationDialog("Leave \(t.name)?", isPresented: $confirmLeave, titleVisibility: .visible) {
+            Button("Leave", role: .destructive) { model.run { try await model.backend.leaveTable(t.id) } }
+        } message: { Text("Your streak here goes with you. You can be invited back.") }
+        .sheet(isPresented: $showChair) { PullUpChairView(table: t) }
+        .onAppear { model.watch(t.id, token: "table", on: true) }
+        .onDisappear { model.watch(t.id, token: "table", on: false) }
+    }
+
+    private func send(_ kind: NoteKind, _ text: String, to m: UserProfile, in t: StudyTable) -> some View {
+        Button(text) {
+            model.run {
+                try await model.backend.send(kind, to: m.id, in: t.id, text: text)
+                sent.insert(m.id)
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+        }
+    }
+}

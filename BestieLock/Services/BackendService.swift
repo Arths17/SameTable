@@ -1,6 +1,6 @@
 import Foundation
 
-/// Accounts, friends, blocks. `MockBackend` keeps it in memory; `FirebaseBackend` talks to Firestore and Cloud Functions.
+/// Accounts, friends, tables. `MockBackend` keeps it in memory; `FirebaseBackend` talks to Firestore (free Spark plan, no server code).
 /// The backend pushes whole `Snapshot`s so the app has one source of truth.
 protocol BackendService: AnyObject {
     func start(onUpdate: @escaping (Snapshot) -> Void)
@@ -24,25 +24,22 @@ protocol BackendService: AnyObject {
     func setMuted(_ id: String, muted: Bool) async throws
     func report(userId: String, reason: String) async throws
 
-    // Blocks
-    /// `groupId` is set when the lock goes through a group; otherwise it's a direct permission between two friends.
-    func sendBlock(to id: String, duration: BlockDuration, message: String?, groupId: String?) async throws
-    func endBlock(_ blockId: String) async throws          // sender lifts it
-    func emergencyUnblock(blockId: String) async throws    // receiver, 2 a day
-    func setBlockingEnabled(_ on: Bool) async throws       // receiver switch
-    func reportScreenTimeRevoked() async throws
+    // Tables (2 to 6 friends)
+    func createTable(name: String, inviteIds: [String]) async throws
+    func respondToTableInvite(_ tableId: String, accept: Bool) async throws
+    func leaveTable(_ tableId: String) async throws
+    /// Friends' "still here" beats are only read while a table screen is open (saves the free read quota). nil = none open.
+    func watchTable(_ tableId: String?)
 
-    // Permission: "they may lock me". Each person decides only about themselves.
-    func setPermission(for id: String, allow: Bool, choseApps: Bool) async throws  // allow == false takes it back
-    /// Ask for a break (a number of minutes) or a full unlock, with an optional short note.
-    func requestUnblock(blockId: String, ask: UnblockAsk, message: String?) async throws
-    func respondToUnblockRequest(_ id: String, approve: Bool) async throws
-
-    // Groups
-    func createGroup(name: String, inviteIds: [String]) async throws
-    func respondToGroupInvite(_ groupId: String, accept: Bool) async throws
-    func leaveGroup(_ groupId: String) async throws
-    func setGroupPermission(groupId: String, memberId: String, allow: Bool, choseApps: Bool) async throws
+    // Sessions
+    func startSession(tableId: String, minutes: Int, goal: String, lockedMyself: Bool) async throws -> String
+    func sitDown(tableId: String, goal: String, lockedMyself: Bool) async throws -> String
+    func beat(tableId: String, sessionId: String) async throws
+    func checkOut(tableId: String, sessionId: String, outcome: Outcome, note: String, studiedMinutes: Int) async throws
+    func closeTable(tableId: String) async throws
+    func send(_ kind: NoteKind, to id: String, in tableId: String, text: String) async throws
+    func deleteNote(_ noteId: String, in tableId: String) async throws
+    func recap(tableId: String) async throws -> Recap
 }
 
 enum BackendError: LocalizedError {
@@ -51,7 +48,6 @@ enum BackendError: LocalizedError {
     case invalidUsername
     case userNotFound
     case alreadyFriends
-    case notImplemented(String)
     case message(String)
 
     var errorDescription: String? {
@@ -61,7 +57,6 @@ enum BackendError: LocalizedError {
         case .invalidUsername: return "3 to 20 letters, numbers, _ or ."
         case .userNotFound: return "Couldn't find them."
         case .alreadyFriends: return "Already friends."
-        case .notImplemented(let s): return "\(s) isn't wired up yet."
         case .message(let s): return s
         }
     }

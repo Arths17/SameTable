@@ -10,10 +10,8 @@ enum AppConfig {
         return true
         #endif
     }
-    /// Needs the Family Controls capability on a paid team (setup.md, part 1). Flip to true after that works.
+    /// "Lock myself during this session" needs the Family Controls capability. Only ever on your own phone.
     static let useRealBlocking = true
-    /// The push relay's address, once it's deployed (docs/instant-block.md). nil means: no push, locks arrive when the app is opened.
-    static let pushRelayURL: URL? = nil
-    static let supportEmail = "support@offlimits.example"   // TODO: replace before App Review (guideline 1.2 wants contact info)
-    static let inviteScheme = "offlimits"
+    static let supportEmail = "support@sametable.example"   // TODO: replace before App Review (guideline 1.2 wants contact info)
+    static let inviteScheme = "sametable"
 }

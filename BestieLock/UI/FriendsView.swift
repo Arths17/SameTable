@@ -1,174 +1,97 @@
 import SwiftUI
 
+/// Friends are how you find people for a table. Adding one only lets you invite each other to tables.
 struct FriendsView: View {
     @Environment(AppModel.self) private var model
-    @State private var showAdd = false
+    @State private var query = ""
+    @State private var busy = false
+    @State private var reporting: Friend?
+    @State private var removing: Friend?
 
     var body: some View {
-        List {
-            if let b = model.blockOnMe {
-                Section {
-                    Button { model.showLocked = true } label: { LockedBanner(block: b) }
-                        .listRowBackground(Theme.latch)
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.l) {
+                Text("Friends").font(Theme.display).foregroundStyle(Theme.ink)
+
+                SectionLabel("Add someone")
+                HStack {
+                    TextField("Their username or code (TBL-…)", text: $query)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().paperField("add")
+                    Button("Add") {
+                        busy = true
+                        Task {
+                            if await model.attempt({ [backend = model.backend, query] in try await backend.addFriend(usernameOrCode: query) }) { query = "" }
+                            busy = false
+                        }
+                    }
+                    .buttonStyle(QuietButtonStyle()).disabled(busy || query.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-            }
+                HStack {
+                    Text("Your code").font(.footnote).foregroundStyle(Theme.inkSoft)
+                    Text(model.snapshot.inviteCode).font(Theme.hand(26)).foregroundStyle(Theme.ink)
+                    Spacer()
+                    ShareLink(item: "Come study with me on SameTable. My code is \(model.snapshot.inviteCode)") { Image(systemName: "square.and.arrow.up").frame(width: Theme.minTap, height: Theme.minTap) }
+                        .accessibilityLabel("Share your code")
+                }
 
-            if !model.requestsForMe.isEmpty {
-                Section { ForEach(model.requestsForMe) { UnlockAskRow(request: $0) } } header: { Label2("Asking you to unlock") }
-            }
-
-            if !model.incomingRequests.isEmpty {
-                Section {
+                if !model.incomingRequests.isEmpty {
+                    SectionLabel("Asked to join you")
                     ForEach(model.incomingRequests) { f in
                         HStack {
-                            VStack(alignment: .leading) {
-                                Text(f.profile.displayName).font(Theme.body.weight(.semibold))
-                                Text("@\(f.profile.username)").font(.footnote).foregroundStyle(Theme.slate)
-                            }
-                            .accessibilityElement(children: .combine)
+                            Initials(name: f.profile.displayName)
+                            Text(f.profile.displayName).foregroundStyle(Theme.ink)
                             Spacer()
-                            Button("Decline") { model.run { try await model.backend.respondToFriendRequest(from: f.id, accept: false) } }
-                                .buttonStyle(.borderless).foregroundStyle(Theme.slate)
-                                .accessibilityLabel("Decline \(f.profile.displayName)")
-                            Button("Accept") { model.run { try await model.backend.respondToFriendRequest(from: f.id, accept: true) } }
-                                .buttonStyle(.borderless).fontWeight(.semibold)
-                                .accessibilityLabel("Accept \(f.profile.displayName)")
+                            Button("Accept") { model.run { try await model.backend.respondToFriendRequest(from: f.id, accept: true) } }.buttonStyle(QuietButtonStyle()).fontWeight(.semibold)
+                            Button("Decline") { model.run { try await model.backend.respondToFriendRequest(from: f.id, accept: false) } }.buttonStyle(QuietButtonStyle())
                         }
                     }
-                } header: { Label2("Wants to be friends") }
-            }
+                }
+                if !model.outgoingRequests.isEmpty {
+                    SectionLabel("Waiting on")
+                    ForEach(model.outgoingRequests) { f in
+                        HStack {
+                            Initials(name: f.profile.displayName)
+                            Text(f.profile.displayName).foregroundStyle(Theme.ink)
+                            Spacer()
+                            Button("Cancel") { model.run { try await model.backend.removeFriend(f.id) } }.buttonStyle(QuietButtonStyle())
+                        }
+                    }
+                }
 
-            Section {
+                SectionLabel("Your people")
                 if model.friends.isEmpty {
-                    Text("No friends yet. Tap + and add someone by username or code.")
-                        .foregroundStyle(Theme.slate)
+                    Text("Nobody yet. Share your code, or add someone above.").font(Theme.hand(26, relativeTo: .title2)).foregroundStyle(Theme.ink).rotationEffect(.degrees(-1))
                 }
                 ForEach(model.friends) { f in
-                    NavigationLink(value: f.id) { FriendRow(friend: f) }
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { model.run { try await model.backend.removeFriend(f.id) } } label: { Label("Remove", systemImage: "person.badge.minus") }
-                            Button { model.run { try await model.backend.setMuted(f.id, muted: !f.muted) } } label: {
-                                Label(f.muted ? "Unmute" : "Mute", systemImage: f.muted ? "bell" : "bell.slash")
-                            }.tint(Theme.slate)
+                    HStack(spacing: Theme.Space.m) {
+                        Initials(name: f.profile.displayName)
+                        VStack(alignment: .leading) {
+                            Text(f.profile.displayName).foregroundStyle(Theme.ink)
+                            Text("@\(f.profile.username)").font(.footnote).foregroundStyle(Theme.inkSoft)
                         }
-                }
-                ForEach(model.outgoingRequests) { f in
-                    HStack {
-                        Text(f.profile.displayName)
                         Spacer()
-                        Text("Asked").foregroundStyle(Theme.slate)
+                        Menu {
+                            Button(f.muted ? "Unmute" : "Mute") { model.run { try await model.backend.setMuted(f.id, muted: !f.muted) } }
+                            Button("Report") { reporting = f }
+                            Button("Remove friend", role: .destructive) { removing = f }
+                        } label: { Image(systemName: "ellipsis").frame(width: Theme.minTap, height: Theme.minTap) }
+                            .accessibilityLabel("Options for \(f.profile.displayName)")
                     }
-                    .accessibilityElement(children: .combine)
-                }
-            } header: { Label2("Friends") }
-        }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .navigationTitle("Friends")
-        .navigationDestination(for: String.self) { FriendDetailView(friendId: $0) }
-        .toolbar {
-            Button { showAdd = true } label: { Image(systemName: "plus") }
-                .accessibilityLabel("Add friend")
-        }
-        .sheet(isPresented: $showAdd) { AddFriendSheet() }
-    }
-}
-
-struct LockedBanner: View {
-    @Environment(AppModel.self) private var model
-    let block: Block
-    var body: some View {
-        let sender = model.name(of: block.fromId)
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(sender) locked you").font(.body.weight(.bold))
-            Text(block.isPaused(at: model.now) ? "On a break" : block.leftText(at: model.now))
-                .font(.subheadline)
-        }
-        .foregroundStyle(Theme.onLatch)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the lock screen")
-    }
-}
-
-struct FriendRow: View {
-    @Environment(AppModel.self) private var model
-    let friend: Friend
-
-    var status: String {
-        if let b = model.blockFromMe(to: friend.id) { return "Locked by you · \(b.leftText(at: model.now))" }
-        if let b = model.blockOnMe, b.fromId == friend.id { return "Locked you · \(b.leftText(at: model.now))" }
-        var parts: [String] = []
-        if friend.canLock && friend.canLockMe { parts.append("Partners") }
-        else if friend.canLock { parts.append("You can lock them") }
-        else if friend.canLockMe { parts.append("Can lock you") }
-        if friend.muted { parts.append("Muted") }
-        return parts.isEmpty ? "@\(friend.profile.username)" : parts.joined(separator: " · ")
-    }
-
-    var body: some View {
-        let lockedByMe = model.blockFromMe(to: friend.id) != nil
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(friend.profile.displayName).font(Theme.body.weight(.semibold)).foregroundStyle(Theme.ink)
-                Text(status).font(.footnote).foregroundStyle(lockedByMe ? Theme.latch : Theme.slate)
-            }
-            Spacer()
-            LatchGlyph(locked: lockedByMe)
-        }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-    }
-}
-
-struct UnlockAskRow: View {
-    @Environment(AppModel.self) private var model
-    let request: UnblockRequest
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("\(model.name(of: request.fromId)) wants out").font(Theme.body.weight(.semibold))
-            Text("Asked for \(request.ask.label)").foregroundStyle(Theme.slate)
-            if let m = request.message { Text("“\(m)”").italic().foregroundStyle(Theme.ink) }
-            HStack {
-                Button("Not now") { model.run { try await model.backend.respondToUnblockRequest(request.id, approve: false) } }
-                    .buttonStyle(QuietButtonStyle())
-                Button(request.ask == .indefinitely ? "Unlock" : "Give break") { model.run { try await model.backend.respondToUnblockRequest(request.id, approve: true) } }
-                    .buttonStyle(PrimaryButtonStyle())
-            }
-        }
-        .padding(.vertical, 4)
-    }
-}
-
-struct AddFriendSheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Username or code", text: $query)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Button("Send request") {
-                        Task { if await model.attempt({ try await model.backend.addFriend(usernameOrCode: query) }) { dismiss() } }
-                    }
-                    .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty)
-                } footer: { Text("They have to accept before anything can be locked.") }
-
-                Section("Your invite") {
-                    LabeledContent("Code", value: model.snapshot.inviteCode)
-                    ShareLink(item: URL(string: "\(AppConfig.inviteScheme)://add?code=\(model.snapshot.inviteCode)")!,
-                              message: Text("Add me on Offlimits. Code: \(model.snapshot.inviteCode)")) {
-                        Text("Share invite link")
-                    }
+                    .frame(minHeight: Theme.minTap)
                 }
             }
-            .navigationTitle("Add a friend")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
-            .withErrorBanner()
+            .padding(Theme.Space.xl)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .background(PaperBackground(lamp: 0.25))
+        .toolbar(.hidden, for: .navigationBar)
+        .confirmationDialog("Report \(reporting?.profile.displayName ?? "")?", isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }), titleVisibility: .visible) {
+            ForEach(["Spam", "Bothering me", "Fake account", "Something else"], id: \.self) { reason in
+                Button(reason) { if let f = reporting { model.run { try await model.backend.report(userId: f.id, reason: reason); model.errorText = "Thanks. We'll look." } } }
+            }
+        }
+        .confirmationDialog("Remove \(removing?.profile.displayName ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { if let f = removing { model.run { try await model.backend.removeFriend(f.id) } } }
         }
     }
 }

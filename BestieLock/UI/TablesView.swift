@@ -1,0 +1,140 @@
+import SwiftUI
+
+/// Home: your tables, and who's sitting at them right now.
+struct TablesView: View {
+    @Environment(AppModel.self) private var model
+    @State private var showNew = false
+
+    private func line(_ t: StudyTable) -> String {
+        guard let live = t.live, live.isOpen(at: model.now) else { return "Nobody's here yet. Be the first." }
+        let here = live.seats.filter { model.isHere($0) }.map { model.name(of: $0.id) }
+        let left = TimeText.words(live.endsAt.timeIntervalSince(model.now))
+        switch here.count {
+        case 0: return "The lamp's on. \(left) left."
+        case 1: return "\(here[0]) pulled up a chair. \(left) left."
+        default: return "\(here.prefix(2).joined(separator: " and "))\(here.count > 2 ? " and \(here.count - 2) more" : "") are in. \(left) left."
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Space.l) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Tables").font(Theme.display).foregroundStyle(Theme.ink)
+                    Spacer()
+                    Button { showNew = true } label: { Image(systemName: "plus").font(.title2.weight(.semibold)).frame(width: Theme.minTap, height: Theme.minTap) }
+                        .accessibilityLabel("Set up a new table")
+                }
+
+                ForEach(model.tableInvites) { t in
+                    VStack(alignment: .leading, spacing: Theme.Space.s) {
+                        Text("\(t.members.first?.displayName ?? "Someone") saved you a seat at “\(t.name)”").font(Theme.headline).foregroundStyle(Theme.ink)
+                        HStack {
+                            Button("Take the seat") { model.run { try await model.backend.respondToTableInvite(t.id, accept: true) } }.buttonStyle(PrimaryButtonStyle())
+                            Button("Not this time") { model.run { try await model.backend.respondToTableInvite(t.id, accept: false) } }.buttonStyle(QuietButtonStyle())
+                        }
+                    }
+                    .padding(Theme.Space.m)
+                    .background(Theme.card, in: HandCut(seed: t.id))
+                    .overlay(HandCut(seed: t.id).stroke(Theme.rule, lineWidth: 1))
+                    .rotationEffect(.degrees(t.id.wobble * 0.8))
+                }
+
+                if model.tables.isEmpty && model.tableInvites.isEmpty {
+                    empty
+                } else {
+                    ForEach(Array(model.tables.enumerated()), id: \.element.id) { i, t in
+                        NavigationLink(value: t.id) {
+                            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text(t.name).font(Theme.title).foregroundStyle(Theme.ink)
+                                    Spacer()
+                                    if model.isOpen(t) { Image(systemName: "lightbulb.fill").foregroundStyle(Theme.amber).accessibilityLabel("A table is open") }
+                                }
+                                Text(line(t)).font(model.isOpen(t) ? Theme.hand(24) : .subheadline).foregroundStyle(model.isOpen(t) ? Theme.ink : Theme.inkSoft)
+                                HStack(spacing: -6) { ForEach(t.members.prefix(6)) { Initials(name: $0.displayName) } }
+                                PencilLine(seed: t.id).stroke(Theme.rule, lineWidth: 1.4).frame(height: 5).padding(.top, Theme.Space.xs)
+                            }
+                            .padding(.leading, CGFloat(i % 2) * 6)   // not quite lined up
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+            .padding(Theme.Space.xl)
+        }
+        .background(PaperBackground(lamp: model.tables.contains { model.isOpen($0) } ? 0.7 : 0.25))
+        .navigationDestination(for: String.self) { TableView(tableId: $0) }
+        .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showNew) { NewTableSheet() }
+    }
+
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            Text("No table yet.").font(Theme.title).foregroundStyle(Theme.ink)
+            Text("Pull up a chair, but first someone has to set the table. Start one and invite up to five friends.")
+                .foregroundStyle(Theme.inkSoft)
+            Text("The kettle's on.").font(Theme.hand(28, relativeTo: .title2)).foregroundStyle(Theme.ink).rotationEffect(.degrees(-1.5))
+            Button("Set up a table") { showNew = true }.buttonStyle(AmberButtonStyle()).padding(.top, Theme.Space.s)
+            if model.friends.isEmpty {
+                Text("You'll need a friend first. Add one on the Friends tab.").font(.footnote).foregroundStyle(Theme.inkSoft)
+            }
+        }
+        .padding(.top, Theme.Space.xl)
+    }
+}
+
+struct NewTableSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var picked: Set<String> = []
+    @State private var busy = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.l) {
+                    SectionLabel("Name the table")
+                    TextField("Finals crew", text: $name).font(Theme.hand(30, relativeTo: .title)).paperField("tablename")
+                        .onChange(of: name) { _, v in if v.count > TableRules.tableNameMax { name = String(v.prefix(TableRules.tableNameMax)) } }
+                    SectionLabel("Who's invited (up to \(TableRules.tableMax - 1))")
+                    if model.friends.isEmpty {
+                        Text("No friends yet. Add someone on the Friends tab, then come back.").foregroundStyle(Theme.inkSoft)
+                    }
+                    ForEach(model.friends) { f in
+                        Button {
+                            if picked.contains(f.id) { picked.remove(f.id) } else if picked.count < TableRules.tableMax - 1 { picked.insert(f.id) }
+                        } label: {
+                            HStack {
+                                Initials(name: f.profile.displayName)
+                                Text(f.profile.displayName).foregroundStyle(Theme.ink)
+                                Spacer()
+                                Image(systemName: picked.contains(f.id) ? "checkmark.circle.fill" : "circle").foregroundStyle(picked.contains(f.id) ? Theme.green : Theme.inkSoft)
+                            }
+                            .frame(minHeight: Theme.minTap)
+                        }
+                        .accessibilityAddTraits(picked.contains(f.id) ? .isSelected : [])
+                    }
+                    Text("A table seats \(TableRules.tableMax), you included. Everyone you invite has to say yes first.").font(.footnote).foregroundStyle(Theme.inkSoft)
+                    Button("Set the table") {
+                        busy = true
+                        Task {
+                            if await model.attempt({ [backend = model.backend, name, picked] in try await backend.createTable(name: name, inviteIds: Array(picked)) }) { dismiss() }
+                            busy = false
+                        }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                .padding(Theme.Space.xl)
+            }
+            .background(PaperBackground(lamp: 0.3))
+            .navigationTitle("New table").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Cancel") { dismiss() } }
+            .withErrorBanner()
+        }
+    }
+}

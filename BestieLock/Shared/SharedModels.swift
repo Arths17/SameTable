@@ -1,39 +1,28 @@
 import Foundation
 
-// Shared with the extensions (Monitor, Shield, ShieldAction, Notification). No SwiftUI, no app-only types in this folder.
+// Shared with the extensions (Monitor, Shield, ShieldAction). No SwiftUI, no app-only types in this folder.
 
+/// Which apps to cover. One list: "my study apps", chosen on this phone and kept on this phone.
 nonisolated enum SelectionScope: Hashable, Codable, Sendable {
-    /// Apps one person may lock (a friend, or a partner).
-    case blocker(String)
-    /// Apps any allowed member of one group may lock.
-    case group(String)
-
-    var key: String {
-        switch self {
-        case .blocker(let id): return "blocker-\(id)"
-        case .group(let id): return "group-\(id)"
-        }
-    }
+    case mine
+    var key: String { "mine" }
 }
 
-/// What a device needs to put a block up. No app tokens: those stay in the shared store, on this phone.
+/// What the phone needs to put YOUR OWN lock up. No app tokens: those stay in the shared store, on this phone.
+/// Only ever started, and ended, by the person who owns the phone.
 nonisolated struct AppliedBlock: Equatable, Codable, Sendable {
-    let blockId: String
+    let blockId: String        // the session id
     let scope: SelectionScope
-    let senderName: String
-    /// `.distantFuture` for a lock that stays on until the locker unlocks it.
+    let tableName: String
+    /// When the session ends and the shield comes down by itself.
     let expiresAt: Date
-    let message: String?
-    /// While set and in the future, the lock is on a break and the shield is down. It comes back by itself at this time.
+    let goal: String?
+    /// Only used for a short pause. Not used by SameTable's own lock.
     var pausedUntil: Date? = nil
-    var isIndefinite: Bool { expiresAt == .distantFuture }
 }
 
 /// Small settings the extensions need, kept in the App Group so every process sees the same values.
 nonisolated enum SharedConfig {
-    /// Must match the App Group you create in Xcode and on developer.apple.com (docs/setup.md, part 1).
+    /// Must match the App Group in Xcode and on developer.apple.com (docs/setup.md, part 1).
     static let appGroup = "group.com.atharvranjan.offlimits"
-    /// Fallback if instant locking while the app is closed proves unreliable (docs/real-device-tests.md, test 1).
-    /// true: a lock only goes up after the blocked person taps once to accept; after that only the blocker can lift it.
-    static let tapToAccept = false
 }

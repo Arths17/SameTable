@@ -50,12 +50,6 @@
             "Shared/SharedModels.swift",
             "Shared/ShieldController.swift",
           ],
-        }, {
-          "target": "OfflimitsNotification",
-          "inclusions": [
-            "Shared/SharedModels.swift",
-            "Shared/ShieldController.swift",
-          ],
         },
       ],
     }, {
@@ -101,20 +95,6 @@
         },
       ],
     }, {
-      "kind": "folder",
-      "path": "OfflimitsNotification",
-      "target-membership": [
-        "OfflimitsNotification",
-      ],
-      "membership-exceptions": [
-        {
-          "target": "OfflimitsNotification",
-          "exclusions": [
-            "Info.plist",
-          ],
-        },
-      ],
-    }, {
       "kind": "group",
       "name": "Frameworks",
       "children": [
@@ -136,7 +116,6 @@
         { "path": "<PRODUCTS>/OfflimitsMonitor.appex", "id": "ABA576A930C4D9E700B332B2", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "BestieLock/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
         { "path": "<PRODUCTS>/OfflimitsShield.appex", "id": "ABA576BD30C4DB4900B332B2", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "BestieLock/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
         { "path": "<PRODUCTS>/OfflimitsShieldAction.appex", "id": "ABA576D230C4DBDC00B332B2", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "BestieLock/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
-        { "path": "<PRODUCTS>/OfflimitsNotification.appex", "id": "ABA576E430C4DC6E00B332B2", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "BestieLock/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
       ],
     },
   ],
@@ -150,7 +129,6 @@
         "OfflimitsMonitor",
         "OfflimitsShield",
         "OfflimitsShieldAction",
-        "OfflimitsNotification",
       ],
       "build-phases": [
         "compile-sources",
@@ -321,43 +299,6 @@
         ],
         "MARKETING_VERSION": "1.0",
         "PRODUCT_BUNDLE_IDENTIFIER": "com.atharvranjan.offlimits.OfflimitsShieldAction",
-        "PRODUCT_NAME": "$(TARGET_NAME)",
-        "REGISTER_APP_GROUPS": "YES",
-        "SDKROOT": "iphoneos",
-        "SKIP_INSTALL": "YES",
-        "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
-        "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
-        "SWIFT_EMIT_LOC_STRINGS": "YES",
-        "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
-        "SWIFT_VERSION": "5.0",
-        "TARGETED_DEVICE_FAMILY": "1,2",
-        "VALIDATE_PRODUCT[config=Release]": "YES",
-      },
-    }, {
-      "name": "OfflimitsNotification",
-      "id": "ABA576E330C4DC6E00B332B2",
-      "product": "Products/OfflimitsNotification.appex",
-      "product-type": "app-extension",
-      "build-phases": [
-        "compile-sources",
-        "frameworks",
-        "resources",
-      ],
-      "build-settings": {
-        "CODE_SIGN_ENTITLEMENTS": "OfflimitsNotification/OfflimitsNotification.entitlements",
-        "CODE_SIGN_STYLE": "Automatic",
-        "CURRENT_PROJECT_VERSION": "1",
-        "GENERATE_INFOPLIST_FILE": "YES",
-        "INFOPLIST_FILE": "OfflimitsNotification/Info.plist",
-        "INFOPLIST_KEY_CFBundleDisplayName": "OfflimitsNotification",
-        "INFOPLIST_KEY_NSHumanReadableCopyright": "",
-        "LD_RUNPATH_SEARCH_PATHS": [
-          "$(inherited)",
-          "@executable_path/Frameworks",
-          "@executable_path/../../Frameworks",
-        ],
-        "MARKETING_VERSION": "1.0",
-        "PRODUCT_BUNDLE_IDENTIFIER": "com.atharvranjan.offlimits.notification",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "REGISTER_APP_GROUPS": "YES",
         "SDKROOT": "iphoneos",
