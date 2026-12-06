@@ -60,3 +60,10 @@ Resolved by Swift Package Manager but not linked: GoogleAppMeasurement, GoogleAd
 5. Approve rules changes for account-deletion cleanup and blocking before any deploy.
 6. Run a network capture on a real phone to confirm no other servers are contacted.
 7. Create your business or developer entity details for the Terms (name, country) if you want them in the drafts.
+
+## SameTable 2.0 changes and unresolved checks
+- Solo focus and outcome history now stay in local Application Support, protected until first device unlock; no automatic guest upload. Journals are separated by account. Local device backup/retention and privacy-policy wording still need review. Deleting a signed-in account removes that account's local journal; independent guest history remains separately clearable.
+- Guest entry uses the same neutral, conservative birth-year screening as account creation, storing only successful access, never the year or an underage answer. Existing year-only age-screen limitations still apply.
+- Self-blocking now has an immediate release in the app and shield, plus schedule-error rollback and persistent release state. Physical-device timing, revocation, extensions and Apple distribution approval remain **unverified** (docs/real-device-tests.md).
+- Local outcomes/progression are self-reported and cannot authorize premium entitlements. Offline table answers are pending until accepted by existing Firestore rules. Permanently rejected answers remain local; no silent claim of successful sharing.
+- Earlier strangers/university discovery concepts in old design notes are retired; they are outside the private-friends product scope.

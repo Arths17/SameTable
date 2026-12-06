@@ -4,6 +4,8 @@ import SwiftUI
 struct TablesView: View {
     @Environment(AppModel.self) private var model
     @State private var showNew = false
+    @State private var showSolo = false
+    @State private var showHistory = false
 
     private func line(_ t: StudyTable) -> String {
         guard let live = t.live, live.isOpen(at: model.now) else { return "Nobody's here yet. Be the first." }
@@ -20,12 +22,14 @@ struct TablesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Tables").font(Theme.display).foregroundStyle(Theme.ink)
+                    Text("SameTable").font(Theme.display).foregroundStyle(Theme.ink)
                     Spacer()
                     Button { showNew = true } label: { Image(systemName: "plus").font(.title2.weight(.semibold)).frame(width: Theme.minTap, height: Theme.minTap) }
-                        .accessibilityLabel("Set up a new table")
+                        .accessibilityLabel("Set up a new table").disabled(!model.signedIn)
                 }
 
+                personalFocus
+                SectionLabel("With friends")
                 ForEach(model.tableInvites) { t in
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
                         Text("\(t.members.first?.displayName ?? "Someone") saved you a seat at “\(t.name)”").font(Theme.headline).foregroundStyle(Theme.ink)
@@ -79,16 +83,45 @@ struct TablesView: View {
         .navigationDestination(for: String.self) { TableView(tableId: $0) }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showNew) { NewTableSheet() }
+        .sheet(isPresented: $showSolo) { PullUpChairView(table: nil) }
+        .sheet(isPresented: $showHistory) { FocusHistoryView() }
+    }
+
+    private var personalFocus: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            Text("A little room for what matters.").font(Theme.hand(30, relativeTo: .title)).foregroundStyle(Theme.ink)
+            NookScene(level: model.journal.state.nookLevel, seats: [
+                NookSeatInfo(id: "personal", name: "You", goal: model.participation?.goal,
+                             mood: model.participation == nil ? .idle : .focused, cover: 0,
+                             present: true, pencil: model.participation != nil)
+            ], compact: true, lampOn: model.participation != nil, label: "Your personal nook. \(model.journal.state.completedGoals) goals finished.")
+            if let p = model.participation {
+                Text(p.goal).font(Theme.headline).foregroundStyle(Theme.ink)
+                Button(model.phase == .needsCheckOut ? "Tell Nib how it went" : "Back to focusing") { model.studyHidden = false }
+                    .buttonStyle(AmberButtonStyle())
+            } else {
+                Text("Choose one thing to finish. Nib will keep your seat warm.").foregroundStyle(Theme.inkSoft)
+                Button("Start focusing") { showSolo = true }.buttonStyle(AmberButtonStyle())
+            }
+            Button("Your focus history (\(model.history.count))") { showHistory = true }.buttonStyle(QuietButtonStyle())
+            if model.history.contains(where: \.pendingUpload) {
+                Text("Saved on this phone. Some table answers are waiting to sync.").font(.footnote).foregroundStyle(Theme.inkSoft)
+                Button("Retry sharing answers") { model.syncHistory() }.buttonStyle(QuietButtonStyle())
+            }
+            PencilLine(seed: "homefocus").stroke(Theme.rule, lineWidth: 1.4).frame(height: 5)
+        }
     }
 
     private var empty: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
-            Text("No table yet.").font(Theme.title).foregroundStyle(Theme.ink)
-            Text("Pull up a chair, but first someone has to set the table. Start one and invite up to five friends.")
+            Text("Save a seat for your people.").font(Theme.title).foregroundStyle(Theme.ink)
+            Text(model.signedIn ? "Start a private table and invite up to five friends. You can focus at different times, too." : "Focus on your own now. Sign in on the Friends tab when you want company.")
                 .foregroundStyle(Theme.inkSoft)
             Text("The kettle's on.").font(Theme.hand(28, relativeTo: .title2)).foregroundStyle(Theme.ink).rotationEffect(.degrees(-1.5))
-            Button("Set up a table") { showNew = true }.buttonStyle(AmberButtonStyle()).padding(.top, Theme.Space.s)
-            if model.friends.isEmpty {
+            if model.signedIn {
+                Button("Set up a table") { showNew = true }.buttonStyle(OutlineButtonStyle()).padding(.top, Theme.Space.s)
+            }
+            if model.signedIn && model.friends.isEmpty {
                 Text("You'll need a friend first. Add one on the Friends tab.").font(.footnote).foregroundStyle(Theme.inkSoft)
             }
         }

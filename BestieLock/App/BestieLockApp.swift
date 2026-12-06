@@ -12,6 +12,18 @@ struct BestieLockApp: App {
     init() {
         let backend: BackendService = Self.makeBackend()
         let blocking: BlockingService = Self.makeBlocking()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-focusPreview") {
+            let journal = FocusJournal(directory: URL.applicationSupportDirectory.appending(path: "FocusPreview"))
+            let preview = AppModel(backend: backend, blocking: blocking, journal: journal)
+            preview.guestAccess = true
+            if ProcessInfo.processInfo.arguments.contains("-previewSession"), preview.participation == nil {
+                _ = preview.startSolo(minutes: 25, goal: "Finish chapter three", activity: .reading, lockMyself: false)
+            }
+            _model = State(initialValue: preview)
+            return
+        }
+        #endif
         _model = State(initialValue: AppModel(backend: backend, blocking: blocking))
     }
 
@@ -21,6 +33,11 @@ struct BestieLockApp: App {
                 .environment(model)
                 .tint(Theme.green)
                 .onAppear { model.start() }
+                #if DEBUG
+                .task {
+                    if ProcessInfo.processInfo.arguments.contains("-runFocusChecks") { await FocusDiagnostics.run() }
+                }
+                #endif
                 .onOpenURL { model.handle(url: $0) }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { model.refreshAuthorizationOnForeground() }
@@ -29,6 +46,9 @@ struct BestieLockApp: App {
     }
 
     private static func makeBackend() -> BackendService {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-focusPreview") { return MockBackend() }
+        #endif
         #if canImport(FirebaseCore) && canImport(FirebaseAuth) && canImport(FirebaseFirestore)
         // FirebaseApp.configure() runs in AppDelegate, which is created before this scene, but be safe:
         if FirebaseApp.app() == nil { FirebaseApp.configure() }

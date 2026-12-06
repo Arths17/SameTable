@@ -50,11 +50,19 @@ final class ScreenTimeBlockingService: BlockingService {
     func apply(_ block: AppliedBlock) throws {
         guard authorization == .approved else { throw BlockingError.notAuthorized }
         guard ShieldController.raise(block) else { throw BlockingError.nothingSelected }
-        // If iOS refuses the schedule the shield still goes up, and the app, Shield and Notification extensions
-        // all call expireIfNeeded(), so it is lifted the next time any of them run. Surface the failure.
-        try ShieldController.scheduleEnd(for: block)
+        do { try ShieldController.scheduleEnd(for: block) }
+        catch {
+            // Never leave a shield up without a registered end callback.
+            ShieldController.lower()
+            throw error
+        }
     }
 
+    func release(sessionId: String) {
+        SharedStore.releasedBlockId = sessionId
+        ShieldController.lower()
+    }
+    func wasReleased(sessionId: String) -> Bool { SharedStore.releasedBlockId == sessionId }
     func clear() { ShieldController.lower() }
 
     func pause(_ block: AppliedBlock, until: Date) throws {

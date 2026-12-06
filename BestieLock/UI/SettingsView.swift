@@ -10,7 +10,7 @@ struct SettingsView: View {
         List {
             Section {
                 LabeledContent("Screen Time access", value: authText)
-                if model.authorization == .notDetermined {
+                if model.authorization == .notDetermined || model.authorization == .denied {
                     Button("Allow Screen Time access") { Task { await model.requestScreenTimeAccess() } }
                 }
                 Button("Choose my study apps (\(model.blocking.selectionCount(for: .mine)))") { showPicker = true }
@@ -28,6 +28,7 @@ struct SettingsView: View {
                     }
                 } header: { SectionLabel("Blocked people") }
             }
+            if model.signedIn {
             Section {
                 LabeledContent("Username", value: "@\(model.me?.username ?? "")")
                 LabeledContent("Invite code", value: model.snapshot.inviteCode)
@@ -35,6 +36,15 @@ struct SettingsView: View {
                 Button("Sign out") { model.signOut() }
                 Button("Delete account", role: .destructive) { confirmDelete = true }
             } header: { SectionLabel("Account") }
+            } else {
+                Section {
+                    Text("Your focus history lives on this phone. Sign in on the Friends tab for private tables.")
+                    Button("Clear personal focus history", role: .destructive) {
+                        do { try model.journal.update { $0.history.removeAll() } }
+                        catch { model.errorText = error.localizedDescription }
+                    }
+                } header: { SectionLabel("On this phone") }
+            }
         }
         .listRowBackgroundTheme()
         .contentMargins(.bottom, 96, for: .scrollContent)

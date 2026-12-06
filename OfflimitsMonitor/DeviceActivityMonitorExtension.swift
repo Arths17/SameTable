@@ -11,7 +11,7 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
     override func intervalDidStart(for activity: DeviceActivityName) {
         super.intervalDidStart(for: activity)
         // Starting inside an interval fires this straight away, so it doubles as "make sure the shield is up".
-        if activity.rawValue.hasPrefix("block-"), let block = SharedStore.activeBlock, SharedStore.blockingEnabled {
+        if let block = SharedStore.activeBlock, activity == ShieldController.endActivity(block.blockId) {
             ShieldController.raise(block)
         }
     }
@@ -20,10 +20,12 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
     /// the window is 15 minutes long and the warning fires when the short time is up.
     override func intervalWillEndWarning(for activity: DeviceActivityName) {
         super.intervalWillEndWarning(for: activity)
+        guard let active = SharedStore.activeBlock else { return }
+        guard activity == ShieldController.endActivity(active.blockId) || activity == ShieldController.resumeActivity(active.blockId) else { return }
         let id = activity.rawValue
         if id.hasPrefix("block-") {
             ShieldController.lower()
-        } else if id.hasPrefix("resume-"), let block = SharedStore.activeBlock, block.expiresAt > .now, SharedStore.blockingEnabled {
+        } else if id.hasPrefix("resume-"), let block = SharedStore.activeBlock, block.expiresAt > .now {
             var live = block
             live.pausedUntil = nil
             ShieldController.raise(live)
@@ -32,12 +34,14 @@ final class DeviceActivityMonitorExtension: DeviceActivityMonitor {
 
     override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
+        guard let active = SharedStore.activeBlock else { return }
+        guard activity == ShieldController.endActivity(active.blockId) || activity == ShieldController.resumeActivity(active.blockId) else { return }
         let id = activity.rawValue
         if id.hasPrefix("block-") {
             ShieldController.lower()                 // the block ran out
         } else if id.hasPrefix("resume-") {
             // A pause ended. Put the shield back if the block is still going.
-            if let block = SharedStore.activeBlock, block.expiresAt > .now, SharedStore.blockingEnabled {
+            if let block = SharedStore.activeBlock, block.expiresAt > .now {
                 var live = block
                 live.pausedUntil = nil
                 ShieldController.raise(live)

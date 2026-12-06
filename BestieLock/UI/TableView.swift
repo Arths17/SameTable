@@ -126,7 +126,7 @@ struct TableView: View {
         }
         .confirmationDialog("Close this session for everyone?", isPresented: $confirmClose, titleVisibility: .visible) {
             Button("Close it for everyone", role: .destructive) { model.closeTable(t.id) }
-        } message: { Text("Everyone at the table is asked how it went, and the lamp goes out.") }
+        } message: { Text("The table closes to new arrivals. Everyone keeps control of their own focus timer and apps.") }
         .confirmationDialog("Leave \(t.name)?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Leave", role: .destructive) { model.run { try await model.backend.leaveTable(t.id) } }
         } message: { Text("Your streak here goes with you. You can be invited back.") }

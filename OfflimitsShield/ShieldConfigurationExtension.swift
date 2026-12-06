@@ -28,7 +28,7 @@ final class ShieldConfigurationExtension: ShieldConfigurationDataSource {
             subtitle: .init(text: subtitle, color: .white),
             primaryButtonLabel: .init(text: "OK", color: .black),
             primaryButtonBackgroundColor: .white,
-            secondaryButtonLabel: nil)
+            secondaryButtonLabel: .init(text: "Unlock my apps now", color: .white))
     }
 
     override func configuration(shielding application: Application) -> ShieldConfiguration { config() }

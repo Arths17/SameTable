@@ -1,18 +1,5 @@
 import SwiftUI
 
-/// What I'm doing at a table right now. Kept on this phone so a check-out is never lost, even if the table closes.
-struct Participation: Codable, Equatable {
-    var tableId: String
-    var tableName: String
-    var sessionId: String
-    var goal: String
-    var joinedAt: Date
-    var startedAt: Date
-    var plannedMinutes: Int
-    var lockedMyself: Bool
-    var endsAt: Date { startedAt.addingTimeInterval(TimeInterval(plannedMinutes * 60)) }
-}
-
 @Observable
 final class AppModel {
     let backend: BackendService
@@ -23,34 +10,47 @@ final class AppModel {
     private(set) var authorization: BlockingAuthorization
     /// Shown as a banner. Cleared by the UI.
     var errorText: String?
-    /// Set while I'm sitting at a table (until I check out).
-    private(set) var participation: Participation? {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(participation), forKey: "participation") }
-    }
+    let journal: FocusJournal
+    var participation: Participation? { journal.state.active }
+    var history: [FocusRecord] { journal.state.history }
+    var guestAccess = UserDefaults.standard.bool(forKey: "focus.guestAccess")
+    private var syncing = false
+    private var lastSync = Date.distantPast
+    private var startingSession = false
+    private var releasedSessions: Set<String> = []
     /// Why my own lock couldn't go up (e.g. no apps chosen).
     private(set) var lockProblem: String?
     /// The studying screen is tucked away (I went back to the table list). The session carries on.
     var studyHidden = false
     private var promptedCheckOut: String?
-    /// Sessions this phone has seen open. A missing table means "closed" only for one of these, not while the first snapshot is still loading.
-    private var seenSessions: Set<String> = []
     private var watchers: [String: String] = [:]
     private var lastBeatSent = Date.distantPast
     private var ticker: Task<Void, Never>?
 
-    init(backend: BackendService, blocking: BlockingService) {
+    init(backend: BackendService, blocking: BlockingService, journal: FocusJournal = FocusJournal()) {
+        self.journal = journal
         self.backend = backend
         self.blocking = blocking
         self.authorization = blocking.authorization
-        if let d = UserDefaults.standard.data(forKey: "participation") { participation = try? JSONDecoder().decode(Participation.self, from: d) }
+        do { try journal.load(owner: "guest") }
+        catch { errorText = "Couldn't read your focus history. It has been kept on disk. Try reopening SameTable." }
     }
 
     func start() {
         backend.start { [weak self] snap in
             guard let self else { return }
+            let owner = snap.me?.id ?? "guest"
+            if owner != self.journal.owner {
+                self.watchers.removeAll()
+                self.backend.watchTable(nil)
+                do { try self.journal.load(owner: owner) }
+                catch { self.errorText = "Couldn't read your focus history. Try reopening SameTable." }
+                if self.blocking.appliedBlock?.blockId != self.participation?.sessionId { self.blocking.clear() }
+            }
             self.snapshot = snap
-            for t in snap.tables { if let id = t.live?.id { self.seenSessions.insert(id) } }
             self.adoptSeatIfNeeded()
+            if snap.me != nil { UserDefaults.standard.removeObject(forKey: "participation") }
+            self.reconcileLock()
         }
         ticker?.cancel()
         ticker = Task { [weak self] in
@@ -116,11 +116,9 @@ final class AppModel {
     enum Phase { case studying, needsCheckOut }
     var phase: Phase? {
         guard let p = participation else { return nil }
-        if now >= p.endsAt { return .needsCheckOut }
-        guard let t = table(p.tableId) else { return .studying }
-        if t.live?.id == p.sessionId { return .studying }
-        // The table moved on (closed, or another session started). Before the first answer arrives, assume it's still open.
-        return (seenSessions.contains(p.sessionId) || t.live != nil) ? .needsCheckOut : .studying
+        if p.finishedAt != nil || now >= p.endsAt { return .needsCheckOut }
+        // A host closing a table never changes another device's voluntary restrictions.
+        return .studying
     }
 
     // MARK: Nibs and the nook
@@ -159,12 +157,13 @@ final class AppModel {
 
     private func tick() {
         now = .now
-        if let p = participation, phase == .studying, now.timeIntervalSince(lastBeatSent) >= TableRules.heartbeatSeconds {
+        if let p = participation, !p.isSolo, phase == .studying, now.timeIntervalSince(lastBeatSent) >= TableRules.heartbeatSeconds {
             lastBeatSent = now
             Task { try? await backend.beat(tableId: p.tableId, sessionId: p.sessionId) }   // refused or offline: just try next time
         }
         // When the time is up, bring the check-out question back once.
         if let p = participation, phase == .needsCheckOut, promptedCheckOut != p.sessionId { promptedCheckOut = p.sessionId; studyHidden = false }
+        if now.timeIntervalSince(lastSync) >= 60 { syncHistory() }
         reconcileLock()
         #if canImport(FamilyControls) && canImport(ManagedSettings) && canImport(DeviceActivity)
         if AppConfig.useRealBlocking && blocking is ScreenTimeBlockingService { ShieldController.expireIfNeeded(now: now) }
@@ -173,11 +172,15 @@ final class AppModel {
 
     /// If I'm seated at a pending seat the phone doesn't know about (new install, cleared data), pick it back up.
     private func adoptSeatIfNeeded() {
-        guard participation == nil, let me else { return }
+        guard participation == nil, !startingSession, let me else { return }
         for t in snapshot.tables {
-            if let live = t.live, live.isOpen(at: now), let seat = live.seat(of: me.id), seat.outcome == .pending {
-                participation = Participation(tableId: t.id, tableName: t.name, sessionId: live.id, goal: seat.goal, joinedAt: seat.joinedAt,
-                                              startedAt: live.startedAt, plannedMinutes: live.plannedMinutes, lockedMyself: seat.lockedMyself)
+            if let live = t.live, live.isOpen(at: now), let seat = live.seat(of: me.id), seat.outcome == .pending,
+               !history.contains(where: { $0.id == live.id }) {
+                // A remote seat can recover accountability, never authorize this phone's shields.
+                let recovered = Participation(tableId: t.id, tableName: t.name, sessionId: live.id, goal: seat.goal, joinedAt: seat.joinedAt,
+                                              startedAt: live.startedAt, plannedMinutes: live.plannedMinutes, lockedMyself: false)
+                do { try journal.update { try $0.begin(recovered) } }
+                catch { errorText = error.localizedDescription }
                 return
             }
         }
@@ -186,41 +189,94 @@ final class AppModel {
     // MARK: Pull up a chair
 
     func startSession(table t: StudyTable, minutes: Int, goal: String, lockMyself: Bool) async -> Bool {
+        guard participation == nil, !startingSession else { errorText = FocusStateError.alreadyFocusing.localizedDescription; return false }
+        startingSession = true
+        defer { startingSession = false }
         let lock = lockMyself && blocking.selectionCount(for: .mine) > 0
         let ok = await attempt { [self] in
             let sid = try await backend.startSession(tableId: t.id, minutes: minutes, goal: goal, lockedMyself: lock)
-            begin(t, sid, goal: goal, minutes: minutes, startedAt: .now, lock: lock)
+            try begin(t, sid, goal: goal, minutes: minutes, startedAt: .now, lock: lock)
         }
         return ok
     }
 
     func sitDown(table t: StudyTable, goal: String, lockMyself: Bool) async -> Bool {
+        guard participation == nil, !startingSession else { errorText = FocusStateError.alreadyFocusing.localizedDescription; return false }
         guard let live = t.live else { return false }
+        startingSession = true
+        defer { startingSession = false }
         let lock = lockMyself && blocking.selectionCount(for: .mine) > 0
         return await attempt { [self] in
             let sid = try await backend.sitDown(tableId: t.id, goal: goal, lockedMyself: lock)
-            begin(t, sid, goal: goal, minutes: live.plannedMinutes, startedAt: live.startedAt, lock: lock)
+            try begin(t, sid, goal: goal, minutes: live.plannedMinutes, startedAt: live.startedAt, lock: lock)
         }
     }
 
-    private func begin(_ t: StudyTable, _ sid: String, goal: String, minutes: Int, startedAt: Date, lock: Bool) {
-        participation = Participation(tableId: t.id, tableName: t.name, sessionId: sid,
+    private func begin(_ t: StudyTable, _ sid: String, goal: String, minutes: Int, startedAt: Date, lock: Bool) throws {
+        let session = Participation(tableId: t.id, tableName: t.name, sessionId: sid,
                                       goal: goal.trimmingCharacters(in: .whitespacesAndNewlines), joinedAt: .now,
                                       startedAt: startedAt, plannedMinutes: minutes, lockedMyself: lock)
+        try journal.update { try $0.begin(session) }
         lastBeatSent = .now
         studyHidden = false
+        lockProblem = nil
         reconcileLock()
         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
     }
 
+    func startSolo(minutes: Int, goal: String, activity: FocusActivity, lockMyself: Bool) -> Bool {
+        guard !startingSession else { return false }
+        do {
+            let date = Date.now
+            let p = Participation(tableId: "", tableName: "Your nook", sessionId: UUID().uuidString,
+                                  goal: goal.trimmingCharacters(in: .whitespacesAndNewlines), joinedAt: date,
+                                  startedAt: date, plannedMinutes: minutes, lockedMyself: lockMyself, activity: activity)
+            try journal.update { try $0.begin(p) }
+            now = date
+            studyHidden = false
+            lockProblem = nil
+            reconcileLock()
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            return true
+        } catch { errorText = error.localizedDescription; return false }
+    }
+
+    /// Local success is durable even offline; shared results remain visibly pending until accepted.
     func checkOut(_ outcome: Outcome, note: String) async -> Bool {
-        guard let p = participation else { return true }
-        let studied = Int(min(now, p.endsAt).timeIntervalSince(p.joinedAt) / 60)
-        let ok = await attempt { [backend] in
-            try await backend.checkOut(tableId: p.tableId, sessionId: p.sessionId, outcome: outcome, note: note, studiedMinutes: studied)
+        guard participation != nil else { return true }
+        do {
+            try journal.update { try $0.finish(outcome, note: note, at: .now) }
+            blocking.clear()
+            lockProblem = nil
+            backend.watchTable(nil)
+            watchers.removeAll()
+            syncHistory()
+            return true
+        } catch { errorText = "Couldn't save your session: \(error.localizedDescription)"; return false }
+    }
+
+    func syncHistory() {
+        guard signedIn, !syncing else { return }
+        let pending = history.filter(\.pendingUpload).prefix(5)
+        guard !pending.isEmpty else { return }
+        syncing = true
+        lastSync = .now
+        let owner = journal.owner
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.syncing = false }
+            for record in pending {
+                guard self.journal.owner == owner else { return }
+                do {
+                    try await self.backend.checkOut(tableId: record.session.tableId, sessionId: record.id,
+                                                    outcome: record.outcome, note: record.note, studiedMinutes: record.minutes)
+                    guard self.journal.owner == owner else { return }
+                    try self.journal.update { state in
+                        if let i = state.history.firstIndex(where: { $0.id == record.id }) { state.history[i].pendingUpload = false }
+                    }
+                } catch { return } // Keep the answer. Retry on foreground or at most once a minute.
+            }
         }
-        if ok { participation = nil; reconcileLock() }
-        return ok
     }
 
     /// Friends' "still here" beats are only read while a screen that shows them is open.
@@ -235,37 +291,77 @@ final class AppModel {
 
     /// Makes the phone match what I chose: my shield is up only while I'm studying and chose "lock myself".
     func reconcileLock() {
-        guard let p = participation, p.lockedMyself, phase == .studying else {
+        // Auth may be restored before the profile; don't interpret that loading gap as an unlock.
+        guard !snapshot.signedIn || snapshot.me != nil else { return }
+        if let p = participation, blocking.wasReleased(sessionId: p.sessionId), p.releasedAt == nil {
+            do { try journal.update { $0.active?.releasedAt = .now } }
+            catch { errorText = "Apps are unlocked. Finish this session to save the change." }
+        }
+        guard let p = participation, !releasedSessions.contains(p.sessionId), !blocking.wasReleased(sessionId: p.sessionId), p.shouldShield(at: now), phase == .studying else {
             if blocking.appliedBlock != nil { blocking.clear() }
-            lockProblem = nil
+            return
+        }
+        guard authorization == .approved || authorization == .unavailable else {
+            blocking.clear()
+            lockProblem = "Screen Time access is off. Your session can continue without blocking."
             return
         }
         guard blocking.appliedBlock?.blockId != p.sessionId else { return }
         do {
             try blocking.apply(AppliedBlock(blockId: p.sessionId, scope: .mine, tableName: p.tableName, expiresAt: p.endsAt, goal: p.goal))
             lockProblem = nil
-        } catch { lockProblem = error.localizedDescription }
+        } catch {
+            blocking.release(sessionId: p.sessionId)
+            releasedSessions.insert(p.sessionId)
+            lockProblem = error.localizedDescription
+            // A failed schedule must not be retried every second or relock after a relaunch.
+            do { try journal.update { $0.active?.releasedAt = .now } }
+            catch { errorText = "Couldn't save the lock change. Stop this session before leaving the app." }
+        }
     }
 
     /// Ending early while locked myself: the screen makes me wait, then this lets go.
-    func endLockEarly() { blocking.clear() }
+    func endLockEarly() {
+        if let p = participation {
+            releasedSessions.insert(p.sessionId)
+            blocking.release(sessionId: p.sessionId)
+        } else { blocking.clear() }
+        do { try journal.update { $0.active?.releasedAt = .now } }
+        catch { errorText = "Apps unlocked, but the change couldn't be saved. Please finish this session." }
+    }
+
+    func finishEarly() {
+        endLockEarly()
+        do { try journal.update { $0.active?.finishedAt = .now } }
+        catch { errorText = error.localizedDescription }
+    }
 
     func signOut() {
-        blocking.clear()
-        participation = nil
+        endLockEarly()
+        // Keep this account's journal for its next sign-in; never expose it to the next account.
+        do { try journal.load(owner: "guest") } catch { errorText = error.localizedDescription }
+        snapshot = Snapshot()
         backend.signOut()
     }
 
     func deleteAccount(password: String) async -> Bool {
+        let owner = journal.owner
         let ok = await attempt { [backend] in try await backend.deleteAccount(password: password) }
-        if ok { blocking.clear(); participation = nil }
+        if ok {
+            blocking.clear()
+            do { try journal.delete(owner: owner); try journal.load(owner: "guest") }
+            catch { errorText = "Account deleted. Couldn't remove local history: \(error.localizedDescription)" }
+        }
         return ok
     }
 
     func refreshAuthorizationOnForeground() {
-        _ = blocking.refreshAuthorization()
+        now = .now
+        let revoked = blocking.refreshAuthorization()
         authorization = blocking.authorization
+        if revoked { endLockEarly() }
         reconcileLock()
+        syncHistory()
     }
 
     func requestScreenTimeAccess() async { authorization = await blocking.requestAuthorization() }

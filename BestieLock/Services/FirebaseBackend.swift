@@ -591,6 +591,11 @@ final class FirebaseBackend: BackendService {
         guard outcome != .pending else { return }
         let t = table(tableId)
         let seat = t.collection("sessions").document(sessionId).collection("seats").document(me)
+        let current = try await seat.getDocument(source: .server)
+        if let saved = current.data()?["outcome"] as? String, saved != Outcome.pending.rawValue {
+            // A previous attempt may have reached the server before the app was terminated.
+            return
+        }
         let text = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(TableRules.noteMax))
         let planned = liveByTable[tableId]?.sessionId == sessionId ? (liveByTable[tableId]?.minutes ?? TableRules.maxMinutes) : TableRules.maxMinutes
         // The seat answer is what matters. The streak rides along when the rules accept it, and is skipped if they don't.

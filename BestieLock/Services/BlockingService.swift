@@ -24,6 +24,8 @@ protocol BlockingService: AnyObject {
     /// Puts shields up until `block.expiresAt`, and arranges for them to come down by themselves at that time.
     func apply(_ block: AppliedBlock) throws
     /// Takes all shields down.
+    func release(sessionId: String)
+    func wasReleased(sessionId: String) -> Bool
     func clear()
     /// Takes shields down now and puts them back at `until`.
     func pause(_ block: AppliedBlock, until: Date) throws
@@ -76,6 +78,8 @@ final class MockBlockingService: BlockingService {
         pausedUntil = nil
     }
 
+    func release(sessionId: String) { defaults.set(sessionId, forKey: "mock.releasedSession"); clear() }
+    func wasReleased(sessionId: String) -> Bool { defaults.string(forKey: "mock.releasedSession") == sessionId }
     func clear() { appliedBlock = nil; pausedUntil = nil }
 
     func pause(_ block: AppliedBlock, until: Date) throws {

@@ -27,9 +27,9 @@ struct StudyingView: View {
         .onAppear {
             if reduceMotion { withAnimation(.easeIn(duration: 0.3)) { seated = true } }
             else { withAnimation(.spring(response: 0.8, dampingFraction: 0.72)) { seated = true } }
-            if let p = model.participation { model.watch(p.tableId, token: "study", on: true) }
+            if let p = model.participation, !p.isSolo { model.watch(p.tableId, token: "study", on: true) }
         }
-        .onDisappear { if let p = model.participation { model.watch(p.tableId, token: "study", on: false) } }
+        .onDisappear { model.watch("", token: "study", on: false) }
     }
 
     @ViewBuilder private func studying(_ p: Participation) -> some View {
@@ -39,7 +39,7 @@ struct StudyingView: View {
                 HStack {
                     SectionLabel("At \(p.tableName)")
                     Spacer()
-                    Button("Back to the table") { model.studyHidden = true }.font(.subheadline.weight(.medium)).frame(minHeight: Theme.minTap)
+                    Button("Back to home") { model.studyHidden = true }.font(.subheadline.weight(.medium)).frame(minHeight: Theme.minTap)
                 }
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     Text(TimeText.clock(p.endsAt.timeIntervalSince(ctx.date)))
@@ -49,26 +49,41 @@ struct StudyingView: View {
                 }
                 Text("until \(TimeText.time(p.endsAt))").foregroundStyle(Theme.inkSoft)
 
-                if let table {
+                GoalCard(title: p.activity?.rawValue ?? "Your goal", text: p.goal, seed: p.sessionId)
+                if p.isSolo {
+                    NookScene(level: model.journal.state.nookLevel, seats: [
+                        NookSeatInfo(id: "personal", name: "You", goal: p.goal, mood: .focused, cover: 0, present: true, pencil: true)
+                    ], lampOn: seated, arrived: seated, label: "Your nook. Focusing on \(p.goal)")
+                } else if let table {
                     NookScene(level: model.nookLevel(table), seats: model.nookSeats(table), lampOn: seated, highlight: model.me?.id, arrived: seated,
                               label: model.nookLabel(table))
                 }
 
-                if p.lockedMyself {
+                if p.lockedMyself && p.releasedAt == nil {
                     Label {
-                        Text(model.lockProblem.map { "Your lock didn't go up: \($0)" } ?? "Your study apps are locked until \(TimeText.time(p.endsAt)). You chose this.")
+                        Text(model.authorization == .unavailable ? "Preview only. Apps are not blocked on this device." : model.lockProblem.map { "Your lock didn't go up: \($0)" } ?? "Your study apps are locked until \(TimeText.time(p.endsAt)). You chose this.")
                             .font(.subheadline).foregroundStyle(Theme.ink)
                     } icon: { Image(systemName: model.lockProblem == nil ? "lock" : "exclamationmark.triangle").foregroundStyle(Theme.amber) }
                 }
 
-                Button("I'm done early") { if p.lockedMyself { showEndEarly = true } else { checkingOut = true } }
+                if p.lockedMyself && p.releasedAt == nil {
+                    Button("Unlock my apps now") { model.endLockEarly() }.buttonStyle(OutlineButtonStyle())
+                    Text("Safety first. Your session can keep going without blocking.").font(.footnote).foregroundStyle(Theme.inkSoft)
+                }
+                if let problem = model.lockProblem, p.releasedAt != nil {
+                    Text("Blocking stopped: \(problem). Your focus session can continue.").font(.footnote).foregroundStyle(Theme.inkSoft)
+                }
+                Button("I'm done early") {
+                    if p.lockedMyself && p.releasedAt == nil { showEndEarly = true }
+                    else { model.finishEarly(); checkingOut = true }
+                }
                     .buttonStyle(OutlineButtonStyle()).padding(.top, Theme.Space.m)
                 if table?.live?.hostId == model.me?.id {
                     Button("Close the table for everyone…") { confirmClose = true }
                         .font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink).underline().frame(maxWidth: .infinity, minHeight: Theme.minTap)
                         .confirmationDialog("Close this session for everyone?", isPresented: $confirmClose, titleVisibility: .visible) {
                             Button("Close it for everyone", role: .destructive) { model.closeTable(p.tableId) }
-                        } message: { Text("Everyone at the table is asked how it went, and the lamp goes out.") }
+                        } message: { Text("The table closes to new arrivals. Everyone keeps control of their own focus timer and apps.") }
                 }
             }
             .padding(Theme.Space.xl)
@@ -93,15 +108,23 @@ struct EndEarlySheet: View {
                 TextField("Why? (optional)", text: $why, axis: .vertical).lineLimit(1...2).font(Theme.hand(26, relativeTo: .title2)).paperField("why")
                     .onChange(of: why) { _, v in if v.count > TableRules.noteMax { why = String(v.prefix(TableRules.noteMax)) } }
                 Button(left > 0 ? "Wait \(left)…" : "Unlock my apps and finish") {
-                    model.endLockEarly(); dismiss(); done()
+                    model.finishEarly(); dismiss(); done()
                 }
                 .buttonStyle(PrimaryButtonStyle()).disabled(left > 0)
+                Button("Unlock immediately for safety") { model.finishEarly(); dismiss(); done() }
+                    .buttonStyle(OutlineButtonStyle())
                 Button("Stay at the table") { dismiss() }.buttonStyle(AmberButtonStyle())
                 Spacer()
             }
             .padding(Theme.Space.xl)
             .background(PaperBackground(lamp: 0.3))
-            .task { while left > 0 { try? await Task.sleep(for: .seconds(1)); left -= 1 } }
+            .task {
+                let readyAt = Date.now.addingTimeInterval(TimeInterval(TableRules.endEarlyWait))
+                while !Task.isCancelled && left > 0 {
+                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    left = max(0, Int(ceil(readyAt.timeIntervalSinceNow)))
+                }
+            }
             .accessibilityElement(children: .contain)
         }
         .presentationDetents([.large])
@@ -139,7 +162,7 @@ struct CheckOutForm: View {
                 TextField("Anything to add? (optional)", text: $note, axis: .vertical).lineLimit(1...2)
                     .font(Theme.hand(26, relativeTo: .title2)).paperField("note")
                     .onChange(of: note) { _, v in if v.count > TableRules.noteMax { note = String(v.prefix(TableRules.noteMax)) } }
-                Button("Save and leave the table") {
+                Button("Save and finish") {
                     guard let outcome else { return }
                     busy = true
                     Task { _ = await model.checkOut(outcome, note: note.isEmpty ? why : note); busy = false }

@@ -203,8 +203,10 @@ struct PrimaryButtonStyle: ButtonStyle {
             .font(.body.weight(.semibold))
             .foregroundStyle(Theme.onGreen)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .background(Theme.green, in: HandCut(seed: "button"))
-            .shadow(color: .black.opacity(0.18), radius: 0, x: 0, y: configuration.isPressed ? 1 : 3)
+            .background {
+                HandCut(seed: "button").fill(Theme.green)
+                    .shadow(color: .black.opacity(0.18), radius: 0, x: 0, y: configuration.isPressed ? 1 : 3)
+            }
             .offset(y: configuration.isPressed ? 2 : 0)
             .opacity(enabled ? 1 : 0.45)
     }
@@ -217,8 +219,10 @@ struct AmberButtonStyle: ButtonStyle {
             .font(.body.weight(.bold))
             .foregroundStyle(Color(light: 0x2B2118, dark: 0x1A120A))
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(Theme.amber, in: HandCut(seed: "amber"))
-            .shadow(color: .black.opacity(0.2), radius: 0, x: 0, y: configuration.isPressed ? 1 : 3)
+            .background {
+                HandCut(seed: "amber").fill(Theme.amber)
+                    .shadow(color: .black.opacity(0.2), radius: 0, x: 0, y: configuration.isPressed ? 1 : 3)
+            }
             .offset(y: configuration.isPressed ? 2 : 0)
             .opacity(enabled ? 1 : 0.45)
     }

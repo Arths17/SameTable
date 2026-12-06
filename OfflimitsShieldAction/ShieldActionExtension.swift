@@ -7,18 +7,23 @@ import Foundation
 final class ShieldActionExtension: ShieldActionDelegate {
 
     override func handle(action: ShieldAction, for application: ApplicationToken, completionHandler: @escaping (ShieldActionResponse) -> Void) {
-        ShieldController.expireIfNeeded()
-        completionHandler(.close)
+        respond(to: action, completionHandler: completionHandler)
     }
 
     override func handle(action: ShieldAction, for webDomain: WebDomainToken, completionHandler: @escaping (ShieldActionResponse) -> Void) {
-        ShieldController.expireIfNeeded()
-        completionHandler(.close)
+        respond(to: action, completionHandler: completionHandler)
     }
 
     override func handle(action: ShieldAction, for category: ActivityCategoryToken, completionHandler: @escaping (ShieldActionResponse) -> Void) {
-        ShieldController.expireIfNeeded()
+        respond(to: action, completionHandler: completionHandler)
+    }
+    private func respond(to action: ShieldAction, completionHandler: @escaping (ShieldActionResponse) -> Void) {
+        if action == .secondaryButtonPressed {
+            if let block = SharedStore.activeBlock { SharedStore.releasedBlockId = block.blockId }
+            ShieldController.lower()
+        } else { ShieldController.expireIfNeeded() }
         completionHandler(.close)
     }
+
 }
 

@@ -1,0 +1,37 @@
+import SwiftUI
+
+struct FocusHistoryView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Space.l) {
+                    Text("Real work, little by little.").font(Theme.hand(30, relativeTo: .title)).foregroundStyle(Theme.ink)
+                    Text("\(model.journal.state.completedGoals) goals finished · \(model.history.reduce(0) { $0 + $1.minutes }) minutes focused")
+                        .font(Theme.headline).foregroundStyle(Theme.ink)
+                    Text("Your nook grows at 3, 7, 14 and 30 finished goals. Every decoration stays.")
+                        .font(.footnote).foregroundStyle(Theme.inkSoft)
+                    if model.history.isEmpty {
+                        Text("Your first page is waiting. Pick something small to finish.").foregroundStyle(Theme.inkSoft)
+                    }
+                    ForEach(model.history) { record in
+                        VStack(alignment: .leading, spacing: Theme.Space.s) {
+                            Text(record.session.goal).font(Theme.hand(26, relativeTo: .title2)).foregroundStyle(Theme.ink)
+                            Text("\(record.outcome.label.capitalized) · \(TimeLabel.minutes(record.minutes))").font(.subheadline).foregroundStyle(Theme.ink)
+                            Text(record.completedAt, format: .dateTime.month().day().hour().minute()).font(.caption).foregroundStyle(Theme.inkSoft)
+                            Text(record.session.isSolo ? (record.session.activity?.rawValue ?? "Solo focus") : record.session.tableName).font(.caption).foregroundStyle(Theme.inkSoft)
+                            if !record.note.isEmpty { Text(record.note).font(.subheadline).foregroundStyle(Theme.inkSoft) }
+                            if record.pendingUpload { Text("Saved here · waiting to share with your table").font(.caption).foregroundStyle(Theme.inkSoft) }
+                            PencilLine(seed: record.id).stroke(Theme.rule, lineWidth: 1).frame(height: 5)
+                        }.accessibilityElement(children: .combine)
+                    }
+                }.padding(Theme.Space.xl)
+            }
+            .background(PaperBackground(lamp: 0.2))
+            .navigationTitle("Your focus history").navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { dismiss() } }
+        }
+    }
+}

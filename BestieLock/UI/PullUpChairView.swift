@@ -2,16 +2,17 @@ import SwiftUI
 
 /// Start a session at a table, or sit down at one that's already going.
 struct PullUpChairView: View {
-    let table: StudyTable
+    let table: StudyTable?
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var minutes = 45
+    @State private var minutes = 25
+    @State private var activity = FocusActivity.study
     @State private var goal = ""
     @State private var lockMyself = false
     @State private var busy = false
     @State private var showPicker = false
 
-    private var joining: Bool { table.live?.isOpen(at: model.now) == true }
+    private var joining: Bool { table?.live?.isOpen(at: model.now) == true }
     private var appCount: Int { model.blocking.selectionCount(for: .mine) }
     private var canLock: Bool { model.authorization == .approved || model.authorization == .unavailable }
 
@@ -19,8 +20,13 @@ struct PullUpChairView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
-                    Text(joining ? "Sit down at \(table.name)" : "Pull up a chair").font(Theme.display).foregroundStyle(Theme.ink)
+                    Text(joining ? "Sit down at \(table?.name ?? "your nook")" : "Pull up a chair").font(Theme.display).foregroundStyle(Theme.ink)
 
+                    if table == nil {
+                        Picker("What are you focusing on?", selection: $activity) {
+                            ForEach(FocusActivity.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }.tint(Theme.green)
+                    }
                     if !joining {
                         SectionLabel("How long")
                         HStack {
@@ -38,7 +44,7 @@ struct PullUpChairView: View {
                         Stepper(value: $minutes, in: TableRules.minMinutes...TableRules.maxMinutes, step: 5) {
                             Text("Or exactly \(TimeLabel.minutes(minutes))").foregroundStyle(Theme.ink)
                         }
-                    } else if let live = table.live {
+                    } else if let live = table?.live {
                         Text("Open until \(TimeText.time(live.endsAt)). \(TimeText.words(live.endsAt.timeIntervalSince(model.now))) left.").foregroundStyle(Theme.inkSoft)
                     }
 
@@ -64,23 +70,31 @@ struct PullUpChairView: View {
                             }
                             Button(appCount == 0 ? "Choose apps to lock" : "\(appCount) chosen. Change") { showPicker = true }.buttonStyle(QuietButtonStyle())
                         }
-                        Text("You chose this, and only you can end it. Nobody else can lock, unlock or see your apps. Ending early makes you wait \(TableRules.endEarlyWait) seconds first.")
+                        if model.authorization == .unavailable {
+                            Text("Preview only. This build does not block apps.").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink)
+                        }
+                        Text("Only you control this phone. You can stop blocking at any time, including an immediate safety unlock.")
                             .font(.footnote).foregroundStyle(Theme.inkSoft)
                     }
                     .padding(Theme.Space.m)
                     .background(Theme.card.opacity(0.7), in: HandCut(seed: "lockbox"))
 
-                    Button(joining ? "Sit down" : "Pull up a chair") {
+                    Button(table == nil ? "Lock in" : joining ? "Sit down" : "Pull up a chair") {
                         busy = true
                         Task {
-                            let ok = joining ? await model.sitDown(table: table, goal: goal, lockMyself: lockMyself)
+                            let ok: Bool
+                            if let table {
+                                ok = joining ? await model.sitDown(table: table, goal: goal, lockMyself: lockMyself)
                                              : await model.startSession(table: table, minutes: minutes, goal: goal, lockMyself: lockMyself)
+                            } else {
+                                ok = model.startSolo(minutes: minutes, goal: goal, activity: activity, lockMyself: lockMyself)
+                            }
                             busy = false
                             if ok { dismiss() }
                         }
                     }
                     .buttonStyle(AmberButtonStyle())
-                    .disabled(busy || goal.trimmingCharacters(in: .whitespaces).isEmpty || (lockMyself && appCount == 0 && model.authorization != .unavailable))
+                    .disabled(busy || goal.trimmingCharacters(in: .whitespaces).isEmpty || (lockMyself && (!canLock || appCount == 0)))
                 }
                 .padding(Theme.Space.xl)
             }
@@ -101,6 +115,9 @@ struct StudyAppsPicker: View {
     var body: some View {
         NavigationStack {
             model.blocking.picker(for: .mine, onChange: { tick += 1 })
+                .overlay(alignment: .bottom) {
+                    Text("\(model.blocking.selectionCount(for: .mine)) chosen").font(.footnote).padding().background(Theme.card).id(tick)
+                }
                 .navigationTitle("Study apps").navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Done") { dismiss() } }
         }

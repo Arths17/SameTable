@@ -33,7 +33,7 @@ struct SignInView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 Text("SameTable").font(Theme.display).foregroundStyle(Theme.ink).padding(.top, Theme.Space.xxl)
-                Text("A late-night library with your friends.").font(Theme.hand(30, relativeTo: .title)).foregroundStyle(Theme.ink)
+                Text("Lock in together.").font(Theme.hand(30, relativeTo: .title)).foregroundStyle(Theme.ink)
                 PencilLine(seed: "signin").stroke(Theme.amber, lineWidth: 2).frame(width: 160, height: 5)
                 Text("Pull up a chair with people you know, say what you'll finish, and tell each other how it went.")
                     .font(Theme.body).foregroundStyle(Theme.inkSoft).padding(.bottom, Theme.Space.s)
@@ -86,6 +86,24 @@ struct SignInView: View {
                         }
                     }
                     .buttonStyle(QuietButtonStyle()).font(.footnote).disabled(email.isEmpty)
+                }
+                if !model.guestAccess {
+                    if !creating {
+                        TextField("Year you were born", text: $birthYear).keyboardType(.numberPad).paperField("guestyear")
+                    }
+                    Button("Focus without an account") {
+                        switch AgeGate.check(birthYear) {
+                        case .invalid: model.errorText = "Enter the year you were born first."
+                        case .tooYoung:
+                            AgeGate.blockedThisRun = true; blocked = true
+                            name = ""; email = ""; password = ""; birthYear = ""
+                        case .ok:
+                            UserDefaults.standard.set(true, forKey: "focus.guestAccess")
+                            model.guestAccess = true
+                        }
+                    }
+                    .buttonStyle(OutlineButtonStyle())
+                    Text("Your personal focus stays on this phone. You can add friends later.").font(.footnote).foregroundStyle(Theme.inkSoft)
                 }
                 Text("For small private groups of people who already know each other.")
                     .font(.footnote).foregroundStyle(Theme.inkSoft).padding(.top, Theme.Space.l)

@@ -33,16 +33,10 @@ nonisolated enum SharedStore {
         set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "activeBlock") }
     }
 
-    /// The app mirrors the user's "let friends lock me" switch here so the Notification extension can respect it.
-    static var blockingEnabled: Bool {
-        get { defaults.object(forKey: "blockingEnabled") as? Bool ?? true }
-        set { defaults.set(newValue, forKey: "blockingEnabled") }
-    }
-
-    /// Set by the Notification extension when it put a shield up while the app was closed. The app clears it.
-    static var appliedRemotely: Bool {
-        get { defaults.bool(forKey: "appliedRemotely") }
-        set { defaults.set(newValue, forKey: "appliedRemotely") }
+    /// A safety release survives both app and extension termination and stale monitoring callbacks.
+    static var releasedBlockId: String? {
+        get { defaults.string(forKey: "releasedBlockId") }
+        set { defaults.set(newValue, forKey: "releasedBlockId") }
     }
 
     static var lastAuthorizedApproved: Bool {
@@ -61,6 +55,7 @@ nonisolated enum ShieldController {
     /// Puts the shield up. Returns false if there is nothing to shield or the block is already over.
     @discardableResult
     static func raise(_ block: AppliedBlock, now: Date = .now) -> Bool {
+        guard SharedStore.releasedBlockId != block.blockId else { lower(); return false }
         guard block.expiresAt > now else { lower(); return false }
         if let until = block.pausedUntil, until > now { return false }      // on a break: no shield yet
         guard let sel = SharedStore.selection(for: block.scope),
@@ -68,6 +63,7 @@ nonisolated enum ShieldController {
         let s = store
         s.shield.applications = sel.applicationTokens.isEmpty ? nil : sel.applicationTokens
         s.shield.applicationCategories = sel.categoryTokens.isEmpty ? nil : .specific(sel.categoryTokens)
+        s.shield.webDomainCategories = sel.categoryTokens.isEmpty ? nil : .specific(sel.categoryTokens)
         s.shield.webDomains = sel.webDomainTokens.isEmpty ? nil : sel.webDomainTokens
         SharedStore.activeBlock = block
         return true
@@ -81,7 +77,6 @@ nonisolated enum ShieldController {
     }
 
     /// Asks iOS to wake the Monitor extension at the lock's end so the shield comes down even if the app is dead.
-    /// A lock with no end (indefinite) has nothing to schedule: it stays until the locker unlocks it.
     /// iOS wants a schedule of at least 15 minutes. A shorter lock is scheduled as a 15 minute window and the end is
     /// delivered through the "will end" warning, which iOS fires a set time before the window closes. (Untested on a device.)
     static func scheduleEnd(for block: AppliedBlock, from start: Date = .now) throws {
@@ -102,15 +97,13 @@ nonisolated enum ShieldController {
         if until < block.expiresAt { try center.startMonitoring(name, during: schedule(from: .now, to: until)) }
     }
 
-    /// Whole minutes only. The start is rounded down, and the end is rounded down, so a shield never comes down late
-    /// (a lock can end up to a minute early).
-    ///
+    /// Include seconds so a 15-minute selection is never rounded into an invalid shorter interval.
     /// iOS's DeviceActivity schedules must be at least 15 minutes long. For anything shorter we ask for a window of 15
     /// minutes and set `warningTime` so that `intervalWillEndWarning` fires exactly when the short time is up. The Monitor
     /// extension treats that warning as the real end. If iOS ignores it, the window's real end (up to 15 minutes later)
     /// still brings the shield back, and the app and every extension call `resumeIfPauseOver` / `expireIfNeeded` when they run.
     private static func schedule(from start: Date, to end: Date) -> DeviceActivitySchedule {
-        let units: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute]
+        let units: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute, .second]
         let cal = Calendar.current
         let wanted = end.timeIntervalSince(start)
         if wanted >= 15 * 60 {
@@ -118,7 +111,7 @@ nonisolated enum ShieldController {
                                           intervalEnd: cal.dateComponents(units, from: end), repeats: false)
         }
         let windowEnd = start.addingTimeInterval(15 * 60)
-        let warning = DateComponents(minute: max(0, Int(((15 * 60) - wanted) / 60)))
+        let warning = DateComponents(second: max(0, Int(ceil((15 * 60) - wanted))))
         return DeviceActivitySchedule(intervalStart: cal.dateComponents(units, from: start),
                                       intervalEnd: cal.dateComponents(units, from: windowEnd), repeats: false, warningTime: warning)
     }
@@ -126,8 +119,7 @@ nonisolated enum ShieldController {
     /// If a break is over and the lock is still on, put the shield back. Called by anything that runs.
     @discardableResult
     static func resumeIfPauseOver(now: Date = .now) -> Bool {
-        guard let b = SharedStore.activeBlock, let until = b.pausedUntil, until <= now, b.expiresAt > now,
-              SharedStore.blockingEnabled else { return false }
+        guard let b = SharedStore.activeBlock, let until = b.pausedUntil, until <= now, b.expiresAt > now else { return false }
         var live = b
         live.pausedUntil = nil
         return raise(live, now: now)

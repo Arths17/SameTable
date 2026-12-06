@@ -5,9 +5,9 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if !model.isAuthed {
+            if !model.isAuthed && !model.guestAccess {
                 SignInView()
-            } else if !model.signedIn {
+            } else if model.isAuthed && !model.signedIn {
                 FinishingAccountView()
             } else if model.needsUsername {
                 UsernameView()
@@ -17,7 +17,7 @@ struct RootView: View {
         }
         .background(PaperBackground())
         .fullScreenCover(isPresented: Binding(
-            get: { model.signedIn && model.participation != nil && !model.studyHidden },
+            get: { (model.signedIn || model.guestAccess) && model.participation != nil && !model.studyHidden },
             set: { if !$0 { model.studyHidden = true } })) { StudyingView() }
         .overlay(alignment: .top) { ErrorBanner() }
     }
@@ -76,9 +76,9 @@ struct MainTabs: View {
     var body: some View {
         TabView {
             NavigationStack { TablesView() }
-                .tabItem { Label("Tables", systemImage: "chair.lounge") }
+                .tabItem { Label("Home", systemImage: "chair.lounge") }
                 .badge(model.tableInvites.count)
-            NavigationStack { FriendsView() }
+            NavigationStack { if model.signedIn { FriendsView() } else { SignInView() } }
                 .tabItem { Label("Friends", systemImage: "person.2") }
                 .badge(model.incomingRequests.count)
             NavigationStack { SettingsView() }
