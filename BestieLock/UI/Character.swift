@@ -26,18 +26,19 @@ struct NibView: View {
     var cover = 0
     var size: CGFloat = 80
     var pencil = false
+    var accessory: NibAccessory = .none
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { tl in
             let t = reduceMotion ? 0 : tl.date.timeIntervalSinceReferenceDate
-            Canvas { ctx, sz in Self.draw(&ctx, sz, mood, NibPalette.covers[cover % NibPalette.covers.count], t, pencil) }
+            Canvas { ctx, sz in Self.draw(&ctx, sz, mood, NibPalette.covers[cover % NibPalette.covers.count], t, pencil, accessory) }
         }
         .frame(width: size, height: size * 1.25)
         .accessibilityHidden(true)
     }
 
-    private static func draw(_ ctx: inout GraphicsContext, _ sz: CGSize, _ mood: NibMood, _ cv: NibPalette.Cover, _ t: Double, _ pencil: Bool) {
+    private static func draw(_ ctx: inout GraphicsContext, _ sz: CGSize, _ mood: NibMood, _ cv: NibPalette.Cover, _ t: Double, _ pencil: Bool, _ accessory: NibAccessory) {
         let line = Theme.line
         let base = Color(UIColor(hex: cv.base)), shade = Color(UIColor(hex: cv.shade))
         let lw: CGFloat = 2.3
@@ -184,6 +185,26 @@ struct NibView: View {
             smile(4, -4)
         }
 
+        switch accessory {
+        case .none: break
+        case .scarf:
+            let scarf = Path(roundedRect: CGRect(x: 28, y: 74, width: 46, height: 8), cornerRadius: 3)
+            ctx.fill(scarf, with: .color(Color(UIColor(hex: 0xD4A34D)))); ctx.stroke(scarf, with: .color(line), lineWidth: 1.5)
+            let tail = Path(roundedRect: CGRect(x: 61, y: 80, width: 8, height: 14), cornerRadius: 2)
+            ctx.fill(tail, with: .color(Color(UIColor(hex: 0xD4A34D)))); ctx.stroke(tail, with: .color(line), lineWidth: 1.5)
+        case .glasses:
+            for x in [34.0, 52.0] { ctx.stroke(Path(ellipseIn: CGRect(x: x, y: 45, width: 14, height: 14)), with: .color(line), lineWidth: 1.8) }
+            var bridge = Path(); bridge.move(to: CGPoint(x: 48, y: 51)); bridge.addLine(to: CGPoint(x: 52, y: 51))
+            ctx.stroke(bridge, with: .color(line), lineWidth: 1.8)
+        case .flower:
+            var stem = Path(); stem.move(to: CGPoint(x: 75, y: 31)); stem.addLine(to: CGPoint(x: 71, y: 44))
+            ctx.stroke(stem, with: .color(Color(UIColor(hex: 0x3E6B45))), lineWidth: 2)
+            for (dx, dy) in [(-3.0, 0.0), (3.0, 0.0), (0.0, -3.0), (0.0, 3.0)] {
+                ctx.fill(Path(ellipseIn: CGRect(x: 72 + dx, y: 28 + dy, width: 5, height: 5)), with: .color(Color(UIColor(hex: 0xE8A64A))))
+            }
+            ctx.fill(Path(ellipseIn: CGRect(x: 74, y: 30, width: 3, height: 3)), with: .color(line))
+        }
+
         // bookmark tail
         var rib = Path(); rib.move(to: CGPoint(x: 62, y: 96)); rib.addLine(to: CGPoint(x: 62, y: 113)); rib.addLine(to: CGPoint(x: 66, y: 109)); rib.addLine(to: CGPoint(x: 70, y: 113)); rib.addLine(to: CGPoint(x: 70, y: 96)); rib.closeSubpath()
         ctx.fill(rib, with: .color(Color(UIColor(hex: 0xE8A64A)))); ctx.stroke(rib, with: .color(line), style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
@@ -236,6 +257,7 @@ struct NookScene: View {
     var highlight: String? = nil
     var arrived = true
     var label: String
+    var style: NookStyle? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func level(forDays d: Int) -> Int { d >= 30 ? 4 : d >= 14 ? 3 : d >= 7 ? 2 : d >= 3 ? 1 : 0 }
@@ -253,7 +275,7 @@ struct NookScene: View {
         GeometryReader { geo in
             let L = Layout(W: geo.size.width, H: geo.size.height, n: seats.count)
             ZStack(alignment: .topLeading) {
-                Canvas { ctx, sz in Self.back(&ctx, sz, level, lampOn && seats.contains { $0.present }) }
+                Canvas { ctx, sz in Self.back(&ctx, sz, level, lampOn && seats.contains { $0.present }, style) }
                 ForEach(Array(seats.enumerated()), id: \.element.id) { i, s in
                     seatView(s, i, L)
                 }
@@ -282,7 +304,7 @@ struct NookScene: View {
         let y0 = L.surfaceTop - 84 * u
         let isMe = s.id == highlight
         if s.present {
-            NibView(mood: s.mood, cover: s.cover, size: size, pencil: s.pencil)
+            NibView(mood: s.mood, cover: s.cover, size: size, pencil: s.pencil, accessory: style?.accessory ?? .none)
                 .position(x: L.cx(i), y: y0 + size * 1.25 / 2)
                 .offset(x: isMe && !arrived && !reduceMotion ? -L.W * 0.7 : 0)
                 .opacity(isMe && !arrived && reduceMotion ? 0 : 1)
@@ -305,10 +327,15 @@ struct NookScene: View {
     }
 
     // Everything behind the Nibs: wall, floor, clock, decorations that unlock, lamp glow.
-    private static func back(_ ctx: inout GraphicsContext, _ sz: CGSize, _ level: Int, _ glow: Bool) {
+    private static func back(_ ctx: inout GraphicsContext, _ sz: CGSize, _ level: Int, _ glow: Bool, _ style: NookStyle?) {
         let W = sz.width, H = sz.height
         let line = Theme.line
-        ctx.fill(Path(CGRect(x: 0, y: 0, width: W, height: H)), with: .color(Theme.wall))
+        let wall: Color = switch style?.theme ?? .library {
+        case .library: Theme.wall
+        case .garden: Color(light: 0xDFDEC1, dark: 0x273327)
+        case .afterHours: Color(light: 0xCBBE9B, dark: 0x1B2E24)
+        }
+        ctx.fill(Path(CGRect(x: 0, y: 0, width: W, height: H)), with: .color(wall))
         ctx.fill(Path(CGRect(x: 0, y: H * 0.5, width: W, height: H * 0.12)), with: .color(Theme.wallDeep))   // wainscot
         ctx.fill(Path(CGRect(x: 0, y: H * 0.62, width: W, height: H * 0.38)), with: .color(Theme.floor))
         var seam = Path(); seam.move(to: CGPoint(x: 0, y: H * 0.62)); seam.addLine(to: CGPoint(x: W, y: H * 0.62))
@@ -332,7 +359,7 @@ struct NookScene: View {
         var hands = Path(); hands.move(to: CGPoint(x: ck.midX, y: ck.midY - 8)); hands.addLine(to: CGPoint(x: ck.midX, y: ck.midY)); hands.addLine(to: CGPoint(x: ck.midX + 6, y: ck.midY + 2))
         ctx.stroke(hands, with: .color(line), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
 
-        if level >= 4 {   // window with a night sky, and fairy lights
+        if style.map({ $0.decorations.contains(.window) }) ?? (level >= 4) {   // window with a night sky, and fairy lights
             let win = CGRect(x: W * 0.07, y: H * 0.1, width: W * 0.2, height: H * 0.3)
             let wp = Path(roundedRect: win, cornerRadius: 12)
             ctx.fill(wp, with: .color(Color(UIColor(hex: 0x1B2E24))))
@@ -350,7 +377,7 @@ struct NookScene: View {
                 ctx.fill(Path(ellipseIn: CGRect(x: x - 3, y: y - 3, width: 6, height: 6)), with: .color(Color(UIColor(hex: 0xF3D58A))))
             }
         }
-        if level >= 3 {   // bookshelf
+        if style.map({ $0.decorations.contains(.bookshelf) }) ?? (level >= 3) {   // bookshelf
             let sx = W * 0.64, sw = W * 0.31
             for (k, y) in [H * 0.22, H * 0.39].enumerated() {
                 var bx = sx + 6
@@ -366,13 +393,13 @@ struct NookScene: View {
                 ctx.stroke(Path(roundedRect: CGRect(x: sx, y: y, width: sw, height: 5), cornerRadius: 2), with: .color(line), lineWidth: 1.3)
             }
         }
-        if level >= 1 {   // rug
+        if style.map({ $0.decorations.contains(.rug) }) ?? (level >= 1) {   // rug
             let rug = CGRect(x: W * 0.12, y: H * 0.8, width: W * 0.76, height: H * 0.15)
             ctx.fill(Path(ellipseIn: rug), with: .color(Color(UIColor(hex: 0xB5532F)).opacity(0.85)))
             ctx.stroke(Path(ellipseIn: rug.insetBy(dx: 8, dy: 4)), with: .color(Color(UIColor(hex: 0xF1E7D0)).opacity(0.7)), style: StrokeStyle(lineWidth: 1.6, dash: [5, 4]))
             ctx.stroke(Path(ellipseIn: rug), with: .color(line.opacity(0.7)), lineWidth: 1.6)
         }
-        if level >= 2 {   // plant
+        if style.map({ $0.decorations.contains(.fern) }) ?? (level >= 2) {   // plant
             let px = W * 0.085, py = H * 0.6
             for (dx, dy, rot) in [(-9.0, -22.0, -30.0), (9.0, -24.0, 30.0), (0.0, -30.0, 0.0), (-3.0, -16.0, -12.0)] {
                 ctx.drawLayer { l in
@@ -383,6 +410,14 @@ struct NookScene: View {
             }
             var pot = Path(); pot.move(to: CGPoint(x: px - 13, y: py - 6)); pot.addLine(to: CGPoint(x: px + 13, y: py - 6)); pot.addLine(to: CGPoint(x: px + 9, y: py + 14)); pot.addLine(to: CGPoint(x: px - 9, y: py + 14)); pot.closeSubpath()
             ctx.fill(pot, with: .color(Color(UIColor(hex: 0xC8643C)))); ctx.stroke(pot, with: .color(line), style: StrokeStyle(lineWidth: 1.8, lineJoin: .round))
+        }
+        if style?.decorations.contains(.pennant) == true {
+            var banner = Path(); banner.move(to: CGPoint(x: W * 0.43, y: H * 0.21)); banner.addLine(to: CGPoint(x: W * 0.57, y: H * 0.21))
+            banner.addLine(to: CGPoint(x: W * 0.57, y: H * 0.4)); banner.addLine(to: CGPoint(x: W * 0.5, y: H * 0.36))
+            banner.addLine(to: CGPoint(x: W * 0.43, y: H * 0.4)); banner.closeSubpath()
+            ctx.fill(banner, with: .color(Color(UIColor(hex: 0xD4A34D))))
+            ctx.stroke(banner, with: .color(line), lineWidth: 1.6)
+            ctx.draw(Text("kept").font(.custom("Caveat", size: max(10, W * 0.045))).foregroundColor(line), at: CGPoint(x: W * 0.5, y: H * 0.28))
         }
         if glow {   // lamp light on the wall
             let c = CGPoint(x: W * 0.9, y: H * 0.42)

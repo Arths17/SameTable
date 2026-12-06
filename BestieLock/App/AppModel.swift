@@ -42,7 +42,6 @@ final class AppModel {
     private(set) var lockProblem: String?
     /// The studying screen is tucked away (I went back to the table list). The session carries on.
     var studyHidden = false
-    private var promptedCheckOut: String?
     private var watchers: [String: String] = [:]
     private var lastBeatSent = Date.distantPast
     private var ticker: Task<Void, Never>?
@@ -191,8 +190,7 @@ final class AppModel {
             lastBeatSent = now
             Task { try? await backend.beat(tableId: p.tableId, sessionId: p.sessionId) }   // refused or offline: just try next time
         }
-        // When the time is up, bring the check-out question back once.
-        if let p = participation, phase == .needsCheckOut, promptedCheckOut != p.sessionId { promptedCheckOut = p.sessionId; studyHidden = false }
+        // Home shows pending check-out; don't force a cover over another sheet when time expires.
         if now.timeIntervalSince(lastSync) >= 60 { syncHistory() }
         reconcileLock()
         #if canImport(FamilyControls) && canImport(ManagedSettings) && canImport(DeviceActivity)
@@ -209,7 +207,7 @@ final class AppModel {
                 // A remote seat can recover accountability, never authorize this phone's shields.
                 let recovered = Participation(tableId: t.id, tableName: t.name, sessionId: live.id, goal: seat.goal, joinedAt: seat.joinedAt,
                                               startedAt: live.startedAt, plannedMinutes: live.plannedMinutes, lockedMyself: false)
-                do { try journal.update { try $0.begin(recovered) } }
+                do { try journal.update { try $0.begin(recovered) }; studyHidden = true }
                 catch { errorText = error.localizedDescription }
                 return
             }
@@ -249,10 +247,14 @@ final class AppModel {
                                       commitmentGroupID: commitments.first(where: { $0.id == commitmentID })?.groupID)
         try journal.update { try $0.begin(session) }
         lastBeatSent = .now
-        studyHidden = false
+        studyHidden = true // The setup sheet's onDismiss reveals focus after its transition completes.
         lockProblem = nil
         reconcileLock()
         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+    }
+
+    func revealStudy() {
+        if participation != nil { studyHidden = false }
     }
 
     func startSolo(minutes: Int, goal: String, activity: FocusActivity, lockMyself: Bool, commitmentID: String? = nil) -> Bool {
@@ -265,7 +267,7 @@ final class AppModel {
                                   commitmentGroupID: commitments.first(where: { $0.id == commitmentID })?.groupID)
             try journal.update { try $0.begin(p) }
             now = date
-            studyHidden = false
+            studyHidden = true
             lockProblem = nil
             reconcileLock()
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
@@ -331,7 +333,8 @@ final class AppModel {
                         let date = min(record.session.finishedAt ?? record.completedAt, record.session.endsAt)
                         try await self.backend.recordCommitment(CommitmentEntry(id: owner + "_" + record.id, groupID: group,
                             commitmentID: cid, userID: owner, outcome: record.outcome, occurredAt: date,
-                            period: SharedPeriod.number(for: promise.cadence, at: date), minutes: record.minutes))
+                            period: SharedPeriod.number(for: promise.cadence, at: date), minutes: record.minutes,
+                            legacyUserID: self.bestLegacyContributor(group)))
                     } else if record.session.commitmentGroupID != nil {
                         throw BackendError.message("Refresh this table before sharing the saved answer.")
                     }

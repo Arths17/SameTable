@@ -41,6 +41,7 @@ protocol BackendService: AnyObject {
     func createCommitment(_ commitment: FocusCommitment) async throws
     func joinCommitment(tableID: String, commitmentID: String) async throws
     func recordCommitment(_ entry: CommitmentEntry) async throws
+    func decorateNook(tableID: String, style: NookStyle, legacyUserID: String?) async throws
     func changeCommitment(tableID: String, commitmentID: String, audience: [String], archived: Bool) async throws
 
     // Sessions

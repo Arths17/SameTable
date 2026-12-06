@@ -119,7 +119,7 @@ extension AppModel {
         let date = Date.now
         let entry = CommitmentEntry(id: uid + "_" + UUID().uuidString, groupID: group, commitmentID: commitment.id,
                                     userID: uid, outcome: outcome, occurredAt: date,
-                                    period: SharedPeriod.number(for: commitment.cadence, at: date), minutes: 0)
+                                    period: SharedPeriod.number(for: commitment.cadence, at: date), minutes: 0, legacyUserID: bestLegacyContributor(group))
         do {
             try journal.update { state in
                 var queue = state.cooperationOutbox ?? []
@@ -139,6 +139,42 @@ extension AppModel {
         guard owner == journal.owner, backend.userID == owner else { return false }
         if ok { await refreshCooperation(group, force: true) }
         return ok
+    }
+
+    func bestLegacyContributor(_ group: String) -> String? {
+        guard let table = snapshot.tables.first(where: { $0.id == group }) else { return nil }
+        let current = Set(table.members.map(\.id))
+        return table.streaks.filter { current.contains($0.key) }.max { $0.value.days < $1.value.days }?.key
+    }
+
+    func nookStyle(for table: StudyTable) -> NookStyle {
+        cooperation(table.id).nook?.style ?? .legacy(days: table.streaks.values.map(\.days).max() ?? 0)
+    }
+
+    func unlockedNookRewards(group: String?) -> Set<NookReward> {
+        guard let group else { return journal.state.unlockedNookRewards }
+        let legacy = table(group)?.streaks.values.map(\.days).max() ?? 0
+        return cooperation(group).nook?.unlocked.union(NookReward.allCases.filter { $0.threshold <= legacy })
+            ?? Set(NookReward.allCases.filter { $0.threshold <= legacy })
+    }
+
+    @discardableResult
+    func saveNookStyle(_ style: NookStyle, group: String?) -> Bool {
+        guard style.allowed(by: unlockedNookRewards(group: group)) else { errorText = FocusStateError.invalidDecoration.localizedDescription; return false }
+        do {
+            if let group {
+                guard signedIn, table(group) != nil else { return false }
+                let legacy = bestLegacyContributor(group)
+                try journal.update { state in
+                    var queue = state.cooperationOutbox ?? []
+                    queue.removeAll { $0.action == .decorate && $0.groupID == group }
+                    queue.append(CooperationMutation(action: .decorate, groupID: group, commitmentID: "_nook", style: style, legacyUserID: legacy))
+                    state.cooperationOutbox = queue
+                }
+                syncCooperation()
+            } else { try journal.update { try $0.decoratePersonally(style) } }
+            return true
+        } catch { errorText = error.localizedDescription; return false }
     }
 
     func syncCooperation(manual: Bool = false) {
@@ -175,6 +211,9 @@ extension AppModel {
                         guard let c = mutation.commitment else { throw FocusStateError.invalidCommitment }
                         try await self.backend.createCommitment(c)
                     case .join: try await self.backend.joinCommitment(tableID: mutation.groupID, commitmentID: mutation.commitmentID)
+                    case .decorate:
+                        guard let style = mutation.style else { throw FocusStateError.invalidDecoration }
+                        try await self.backend.decorateNook(tableID: mutation.groupID, style: style, legacyUserID: mutation.legacyUserID)
                     case .entry:
                         guard let entry = mutation.entry else { throw FocusStateError.invalidCommitment }
                         try await self.backend.recordCommitment(entry)

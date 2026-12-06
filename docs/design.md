@@ -24,3 +24,8 @@ A promise belongs to an existing private table with an explicitly selected audie
 
 ## Next
 Persistent cooperative nooks and intentional room customization, earned by kept promises. Widgets/Live Activities only when they shorten the path to real work. Full acceptance criteria and verification status: docs/roadmap.md. Launch questions: docs/compliance.md.
+
+## Persistent nooks
+Kept shared promises earn one permanent room contribution per participant and period. A room's awards never decay or disappear when promises are archived or history is removed. Existing table study milestones can carry forward with a verified streak proof. A woven rug, fern, bookshelves, a night window and a commemorative pennant arrive at meaningful milestones; new furniture is placed once, while pieces deliberately put away stay on the shelf. Botanical and after-hours themes and Nib's scarf, glasses and flower are intentional choices, not an experience bar.
+
+Personal nooks use finished goals and persist unlocked pieces separately from private goal history. The same room editor serves personal and private shared spaces. Any current table member can arrange the shared room; the latest accepted layout wins without overwriting earned progress. Offline layout intents are recoverable and visibly pending. Shared interiors reveal no private promise text; individual check-ins and award ledgers retain their access boundaries.

@@ -17,7 +17,7 @@ struct RootView: View {
         }
         .background(PaperBackground())
         .fullScreenCover(isPresented: Binding(
-            get: { (model.signedIn || model.guestAccess) && model.participation != nil && !model.studyHidden },
+            get: { (model.signedIn || (!model.backend.signedIn && model.guestAccess)) && model.participation != nil && !model.studyHidden },
             set: { if !$0 { model.studyHidden = true } })) { StudyingView() }
         .overlay(alignment: .top) { ErrorBanner() }
     }

@@ -47,6 +47,19 @@ nonisolated struct FocusState: Codable, Equatable, Sendable {
     var commitments: [FocusCommitment]? = nil
     var cooperationCache: [String: CooperationSnapshot]? = nil
     var cooperationOutbox: [CooperationMutation]? = nil
+    var personalStyle: NookStyle? = nil
+    var personalUnlocked: Set<NookReward>? = nil
+
+    var unlockedNookRewards: Set<NookReward> {
+        Set(NookReward.allCases.filter { $0.threshold <= completedGoals }).union(personalUnlocked ?? [])
+    }
+    var nookStyle: NookStyle { personalStyle ?? .legacy(days: completedGoals) }
+
+    mutating func decoratePersonally(_ style: NookStyle) throws {
+        guard style.allowed(by: unlockedNookRewards) else { throw FocusStateError.invalidDecoration }
+        personalUnlocked = unlockedNookRewards
+        personalStyle = style
+    }
 
     mutating func addCommitment(title: String, activity: FocusActivity, cadence: CommitmentCadence, target: Int, at date: Date = .now) throws {
         let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -72,10 +85,15 @@ nonisolated struct FocusState: Codable, Equatable, Sendable {
 
     mutating func finish(_ outcome: Outcome, note: String, at date: Date) throws {
         guard let p = active, outcome != .pending else { throw FocusStateError.invalidSession }
+        let previousRewards = unlockedNookRewards
+        var look = nookStyle
         if !history.contains(where: { $0.id == p.sessionId }) {
             history.insert(FocusRecord(session: p, outcome: outcome, note: String(note.prefix(TableRules.noteMax)),
                                        completedAt: date, pendingUpload: !p.isSolo || p.commitmentGroupID != nil), at: 0)
         }
+        personalUnlocked = unlockedNookRewards
+        look.welcomeNewFurniture(from: previousRewards, to: unlockedNookRewards)
+        personalStyle = look
         active = nil
     }
 
@@ -88,11 +106,12 @@ nonisolated struct FocusState: Codable, Equatable, Sendable {
 }
 
 nonisolated enum FocusStateError: LocalizedError {
-    case alreadyFocusing, invalidSession, invalidCommitment
+    case alreadyFocusing, invalidSession, invalidCommitment, invalidDecoration
     var errorDescription: String? {
         switch self {
         case .alreadyFocusing: return "Finish your current session first. Your chair is still here."
         case .invalidSession: return "Choose a goal and 15 minutes to 4 hours."
+        case .invalidDecoration: return "That decoration hasn't arrived on your shelf yet."
         case .invalidCommitment: return "Choose a short commitment and 1 to 7 goals. You can keep up to 20 active commitments."
         }
     }

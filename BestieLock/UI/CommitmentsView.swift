@@ -33,7 +33,7 @@ struct CommitmentsView: View {
                             PencilLine(seed: commitment.id).stroke(Theme.rule, lineWidth: 1).frame(height: 5)
                         }
                     }
-                    ForEach(model.sharedCommitments) { SharedCommitmentRow(commitment: $0) }
+                    ForEach(model.sharedCommitments) { SharedCommitmentRow(commitment: $0, insideCommitmentSheet: true) }
                     Button("Make a commitment") { showNew = true }.buttonStyle(OutlineButtonStyle())
                         .disabled(model.personalCommitments.count >= 20)
                     if model.participation != nil {
@@ -56,9 +56,8 @@ struct CommitmentsView: View {
             .background(PaperBackground(lamp: 0.2))
             .navigationTitle("Your commitments").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
-            .onChange(of: model.participation?.sessionId) { _, id in if id != nil { dismiss() } }
             .sheet(isPresented: $showNew) { NewCommitmentView() }
-            .sheet(item: $selected) { PullUpChairView(table: nil, commitment: $0) }
+            .sheet(item: $selected, onDismiss: { if model.participation != nil { dismiss() } }) { PullUpChairView(table: nil, commitment: $0) }
             .withErrorBanner()
         }
     }

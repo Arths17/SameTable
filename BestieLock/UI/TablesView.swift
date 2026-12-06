@@ -7,6 +7,10 @@ struct TablesView: View {
     @State private var showSolo = false
     @State private var showHistory = false
     @State private var showCommitments = false
+    @State private var showNook = false
+    #if DEBUG
+    @State private var previewNook = false
+    #endif
 
     private func line(_ t: StudyTable) -> String {
         guard let live = t.live, live.isOpen(at: model.now) else { return "Nobody's here yet. Be the first." }
@@ -58,7 +62,7 @@ struct TablesView: View {
                                     if model.isOpen(t) { Image(systemName: "lightbulb.fill").foregroundStyle(Theme.amber).accessibilityLabel("A table is open") }
                                 }
                                 Text(line(t)).font(model.isOpen(t) ? Theme.hand(24) : .subheadline).foregroundStyle(model.isOpen(t) ? Theme.ink : Theme.inkSoft)
-                                NookScene(level: model.nookLevel(t), seats: model.nookSeats(t), compact: true, lampOn: model.isOpen(t), label: model.nookLabel(t))
+                                NookScene(level: model.nookLevel(t), seats: model.nookSeats(t), compact: true, lampOn: model.isOpen(t), label: model.nookLabel(t), style: model.nookStyle(for: t))
                                 PencilLine(seed: t.id).stroke(Theme.rule, lineWidth: 1.4).frame(height: 5).padding(.top, Theme.Space.xs)
                             }
                             .padding(.leading, CGFloat(i % 2) * 6)   // not quite lined up
@@ -85,10 +89,19 @@ struct TablesView: View {
         .navigationDestination(for: String.self) { TableView(tableId: $0) }
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showNew) { NewTableSheet() }
-        .sheet(isPresented: $showSolo) { PullUpChairView(table: nil) }
+        .sheet(isPresented: $showSolo, onDismiss: { model.revealStudy() }) { PullUpChairView(table: nil) }
         .sheet(isPresented: $showHistory) { FocusHistoryView() }
-        .sheet(isPresented: $showCommitments) { CommitmentsView() }
-        .task(id: model.tables.map(\.id).joined(separator: ",") + (model.me?.id ?? "")) { await model.refreshSharedHome() }
+        .sheet(isPresented: $showCommitments, onDismiss: { model.revealStudy() }) { CommitmentsView() }
+        .sheet(isPresented: $showNook) { NookStudioView(groupID: nil) }
+        #if DEBUG
+        .sheet(isPresented: $previewNook) { NookStudioView(groupID: "preview-table") }
+        #endif
+        .task(id: model.tables.map(\.id).joined(separator: ",") + (model.me?.id ?? "")) {
+            await model.refreshSharedHome()
+            #if DEBUG
+            if model.signedIn && ProcessInfo.processInfo.arguments.contains("-previewNook") { previewNook = true }
+            #endif
+        }
         .refreshable { for table in model.tables { await model.refreshCooperation(table.id, force: true) }; model.syncHistory(manual: true) }
     }
 
@@ -118,7 +131,7 @@ struct TablesView: View {
                 NookSeatInfo(id: "personal", name: "You", goal: model.participation?.goal,
                              mood: model.participation == nil ? .idle : .focused, cover: 0,
                              present: true, pencil: model.participation != nil)
-            ], compact: true, lampOn: model.participation != nil, label: "Your personal nook. \(model.journal.state.completedGoals) goals finished.")
+            ], compact: true, lampOn: model.participation != nil, label: "Your personal nook. \(model.journal.state.completedGoals) goals finished.", style: model.journal.state.nookStyle)
             if let p = model.participation {
                 Text(p.goal).font(Theme.headline).foregroundStyle(Theme.ink)
                 Button(model.phase == .needsCheckOut ? "Tell Nib how it went" : "Back to focusing") { model.studyHidden = false }
@@ -127,6 +140,7 @@ struct TablesView: View {
                 Text("Choose one thing to finish. Nib will keep your seat warm.").foregroundStyle(Theme.inkSoft)
                 Button("Start focusing") { showSolo = true }.buttonStyle(AmberButtonStyle())
             }
+            Button("Make this nook yours") { showNook = true }.buttonStyle(QuietButtonStyle())
             Button("Your focus history (\(model.history.count))") { showHistory = true }.buttonStyle(QuietButtonStyle())
             if model.history.contains(where: \.pendingUpload) || !(model.journal.state.cooperationOutbox ?? []).isEmpty {
                 Text("Saved on this phone. Some table answers are waiting to sync.").font(.footnote).foregroundStyle(Theme.inkSoft)

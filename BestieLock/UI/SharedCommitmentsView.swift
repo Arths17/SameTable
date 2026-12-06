@@ -33,6 +33,8 @@ struct SharedCommitmentSection: View {
 
 struct SharedCommitmentRow: View {
     let commitment: FocusCommitment
+    var insideCommitmentSheet = false
+    @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var model
     @State private var showFocus = false
     @State private var showPrivacy = false
@@ -75,7 +77,7 @@ struct SharedCommitmentRow: View {
             if commitment.archived {
                 Text("On the shelf. Your past work stays.").font(.footnote).foregroundStyle(Theme.inkSoft)
             } else if !model.hasJoined(commitment) {
-                Text("Joining shares your check-ins with the people above. Nobody can enroll you for you.").font(.footnote).foregroundStyle(Theme.inkSoft)
+                Text("Joining shares check-ins with the people above. Kept promises also grow this table's nook without exposing your promise to other members. Nobody can enroll you for you.").font(.footnote).foregroundStyle(Theme.inkSoft)
                 Button("I'll work on this too") { model.joinSharedCommitment(commitment) }.buttonStyle(OutlineButtonStyle())
             } else if model.progress(for: commitment) < commitment.target {
                 Button("Focus on this") { showFocus = true }.buttonStyle(AmberButtonStyle()).disabled(model.participation != nil)
@@ -92,7 +94,11 @@ struct SharedCommitmentRow: View {
             }
             PencilLine(seed: commitment.id).stroke(Theme.rule, lineWidth: 1).frame(height: 5)
         }
-        .sheet(isPresented: $showFocus) { PullUpChairView(table: nil, commitment: commitment) }
+        .sheet(isPresented: $showFocus, onDismiss: {
+            if model.participation != nil {
+                if insideCommitmentSheet { dismiss() } else { model.revealStudy() }
+            }
+        }) { PullUpChairView(table: nil, commitment: commitment) }
         .sheet(isPresented: $showPrivacy) { CommitmentPrivacyView(commitment: commitment) }
         .confirmationDialog("Share this check-in?", isPresented: Binding(get: { checkIn != nil }, set: { if !$0 { checkIn = nil } }), titleVisibility: .visible) {
             Button("Share \(checkIn?.label ?? "check-in")") {

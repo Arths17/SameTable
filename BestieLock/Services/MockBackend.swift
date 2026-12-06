@@ -43,11 +43,13 @@ final class MockBackend: BackendService {
             CommitmentMember(commitmentID: c.id, userID: "u-maya", joinedAt: .now)
         ], periods: [CommitmentPeriod(commitmentID: c.id, userID: "u-maya", period: number, done: 1, partly: 1, notToday: 0, lastEntryID: "u-maya_read")],
         entries: [CommitmentEntry(id: "u-maya_read", groupID: group, commitmentID: c.id, userID: "u-maya", outcome: .done,
-                                  occurredAt: Date.now.addingTimeInterval(-3600), period: number, minutes: 25)], fetchedAt: .now)
+                                  occurredAt: Date.now.addingTimeInterval(-3600), period: number, minutes: 25)], fetchedAt: .now,
+        nook: NookProgress(keptPromises: 7, style: NookStyle(decorations: [.rug, .fern, .bookshelf], accessory: .scarf), updatedAt: .now))
     }
     #endif
 
     private var shared: [String: CooperationSnapshot] = [:]
+    private var nookAwards: [String: Set<String>] = [:]
     func cooperation(tableID: String, afterID: String?) async throws -> CooperationSnapshot {
         #if DEBUG
         if simulateOfflineCooperation { throw BackendError.message("Preview: offline") }
@@ -93,7 +95,38 @@ final class MockBackend: BackendService {
         period.notToday += entry.outcome == .no ? 1 : 0
         period.lastEntryID = entry.id
         if let index { value.periods[index] = period } else { value.periods.append(period) }
+        if let commitment = value.commitments.first(where: { $0.id == entry.commitmentID }), period.done >= commitment.target {
+            let award = commitment.id + "_" + uid + "_" + String(entry.period)
+            if !(nookAwards[entry.groupID] ?? []).contains(award) {
+                var room = value.nook ?? NookProgress()
+                let previousRewards = room.unlocked
+                let legacy = s.tables.first { $0.id == entry.groupID }?.streaks.max { $0.value.days < $1.value.days }
+                if let legacy, legacy.value.days > room.legacyDays { room.legacyDays = legacy.value.days; room.legacyUserID = legacy.key }
+                if value.nook == nil { room.style = .legacy(days: room.legacyDays) }
+                room.keptPromises += 1
+                room.style.welcomeNewFurniture(from: previousRewards, to: room.unlocked)
+                room.lastAwardID = award
+                room.updatedAt = .now
+                value.nook = room
+                nookAwards[entry.groupID, default: []].insert(award)
+            }
+        }
         shared[entry.groupID] = value
+    }
+    func decorateNook(tableID: String, style: NookStyle, legacyUserID: String?) async throws {
+        #if DEBUG
+        if simulateOfflineCooperation { throw BackendError.message("Preview: offline") }
+        #endif
+        guard let uid = s.me?.id, let table = s.tables.first(where: { $0.id == tableID && $0.members.contains(where: { $0.id == uid }) }) else { throw BackendError.notSignedIn }
+        var value = shared[tableID] ?? CooperationSnapshot()
+        var room = value.nook ?? NookProgress()
+        let legacy = table.streaks.max { $0.value.days < $1.value.days }
+        if let legacy, legacy.value.days > room.legacyDays { room.legacyDays = legacy.value.days; room.legacyUserID = legacy.key }
+        guard style.allowed(by: room.unlocked) else { throw FocusStateError.invalidDecoration }
+        room.style = style
+        room.updatedAt = .now
+        value.nook = room
+        shared[tableID] = value
     }
     func changeCommitment(tableID: String, commitmentID: String, audience: [String], archived: Bool) async throws {
         #if DEBUG
@@ -117,7 +150,7 @@ final class MockBackend: BackendService {
         seed(name: email.split(separator: "@").first.map(String.init)?.capitalized ?? "Me")
     }
     func sendPasswordReset(email: String) async throws {}
-    func signOut() { isSignedIn = false; s = Snapshot(); shared = [:]; push() }
+    func signOut() { isSignedIn = false; s = Snapshot(); shared = [:]; nookAwards = [:]; push() }
     func deleteAccount(password: String) async throws { signOut() }
 
     private func seed(name: String) {

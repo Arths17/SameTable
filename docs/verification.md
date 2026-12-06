@@ -26,3 +26,9 @@ Existing server data and Firebase versions untouched. Solo records stay local, g
 - Foundation tests passed shared UTC periods, audience/block filtering, shared solo pending uploads and persisted cooperation intents.
 - Simulator controller checks passed offline creation + enrollment + solo linkage + direct check-ins, retries/replay, and prior lifecycle regressions. Debug `-focusPreview -previewCooperation` uses fictional people and a mock table; no Firebase connection.
 - Firestore rules remain **undeployed**. Live new-schema functionality awaits approval; old accounts/tables retain their schema. Physical blocking remains unverified. Family Controls request packet: docs/family-controls-request.md.
+
+## Phase 3 core progression milestone
+- 59/59 emulator tests passed, including atomic room awards, replay protection after history removal, locked-style rejection, monotonic earned counters, legacy-member streak proofs, nonmember isolation and award privacy.
+- Foundation tests passed permanent personal unlocks, history-clear retention, style/wardrobe round trips, legacy nook carry-forward, first-arrival furniture and respecting put-away pieces.
+- Debug Simulator and unsigned Release iPhoneOS builds passed. Controller checks cover shared awards and offline layout replay preserving newer progress. Focus presentation waits for setup-sheet dismissal; nested commitments close before the study cover is revealed. Timer expiry updates pending check-out without interrupting another modal.
+- Room-editor preview: `-focusPreview -previewCooperation -previewNook` uses isolated mock data, never Firebase. All Screen Time verification caveats remain unchanged.

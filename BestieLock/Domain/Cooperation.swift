@@ -46,6 +46,8 @@ nonisolated struct CommitmentEntry: Codable, Equatable, Identifiable, Sendable {
     var period: Int
     /// Self-reported; never used to authorize access, purchases or device restrictions.
     var minutes: Int
+    /// Migration proof candidate only; not copied into public check-in data.
+    var legacyUserID: String? = nil
 }
 
 nonisolated struct CooperationSnapshot: Codable, Equatable, Sendable {
@@ -57,6 +59,7 @@ nonisolated struct CooperationSnapshot: Codable, Equatable, Sendable {
     var hasMore = false
     var nextCursor: String? = nil
     var historyLimited: Bool? = nil
+    var nook: NookProgress? = nil
 
     func progress(_ commitment: FocusCommitment, userID: String, at date: Date) -> Int {
         let period = SharedPeriod.number(for: commitment.cadence, at: date)
@@ -80,7 +83,7 @@ nonisolated struct CooperationSnapshot: Codable, Equatable, Sendable {
     }
 }
 
-nonisolated enum CooperationAction: String, Codable, Sendable { case create, join, entry }
+nonisolated enum CooperationAction: String, Codable, Sendable { case create, join, entry, decorate }
 
 /// Durable, account-scoped intent. Client-generated IDs make retries idempotent.
 nonisolated struct CooperationMutation: Codable, Equatable, Identifiable, Sendable {
@@ -90,6 +93,8 @@ nonisolated struct CooperationMutation: Codable, Equatable, Identifiable, Sendab
     var commitmentID: String
     var commitment: FocusCommitment? = nil
     var entry: CommitmentEntry? = nil
+    var style: NookStyle? = nil
+    var legacyUserID: String? = nil
     var attempts: Int = 0
     var problem: String? = nil
 }

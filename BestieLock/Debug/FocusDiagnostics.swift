@@ -16,6 +16,9 @@ enum FocusDiagnostics {
         let model = AppModel(backend: backend, blocking: blocking, journal: FocusJournal(directory: directory))
         model.start()
         assert(model.startSolo(minutes: 25, goal: "Read", activity: .reading, lockMyself: true))
+        assert(model.studyHidden, "Wait for setup dismissal before presenting the study cover")
+        model.revealStudy()
+        assert(!model.studyHidden)
         let first = model.participation!.sessionId
         assert(blocking.appliedBlock?.blockId == first)
         assert(!model.startSolo(minutes: 45, goal: "Overlap", activity: .work, lockMyself: false))
@@ -120,8 +123,26 @@ enum FocusDiagnostics {
             model.syncHistory(manual: true)
             for _ in 0..<10 where !(model.journal.state.cooperationOutbox ?? []).isEmpty { try await Task.sleep(for: .milliseconds(30)) }
             assert((model.journal.state.cooperationOutbox ?? []).isEmpty)
+            let progress = try await backend.cooperation(tableID: table.id, afterID: nil)
+            assert(progress.nook?.keptPromises == 1, "A kept promise earns one permanent room contribution")
+            backend.simulateOfflineCooperation = true
+            assert(model.saveNookStyle(NookStyle(decorations: [.rug]), group: table.id))
+            try await Task.sleep(for: .milliseconds(30))
+            assert(model.journal.state.cooperationOutbox?.last?.action == .decorate)
+            let diskRoom = FocusJournal(directory: directory)
+            try diskRoom.load(owner: uid)
+            assert(diskRoom.state.cooperationOutbox?.last?.style?.decorations == [.rug])
+            backend.simulateOfflineCooperation = false
+            let yesterday = Date.now.addingTimeInterval(-86400)
+            try await backend.recordCommitment(CommitmentEntry(id: uid + "_another-day", groupID: table.id, commitmentID: promise.id,
+                userID: uid, outcome: .done, occurredAt: yesterday, period: SharedPeriod.number(for: .daily, at: yesterday), minutes: 25))
+            model.syncHistory(manual: true)
+            for _ in 0..<10 where !(model.journal.state.cooperationOutbox ?? []).isEmpty { try await Task.sleep(for: .milliseconds(30)) }
+            let arranged = try await backend.cooperation(tableID: table.id, afterID: nil)
+            assert(arranged.nook?.style.decorations == [.rug] && arranged.nook?.keptPromises == 2,
+                   "Replaying an offline layout must not overwrite newer earned progress")
         } catch { fatalError("Shared accountability integration failed: \(error)") }
-        let result = "PASS: controller overlap, early release, recovery, idempotent finish, table start/check-out snapshots, host closure isolation, account partitioning, personal commitments, offline queue and persistent retry cap, shared creation/enrollment/solo linkage/asynchronous check-ins/replay\n"
+        let result = "PASS: controller overlap, early release, recovery, idempotent finish, table start/check-out snapshots, host closure isolation, account partitioning, personal commitments, offline queue and persistent retry cap, shared creation/enrollment/solo linkage/asynchronous check-ins/replay, permanent shared awards and offline room arrangement\n"
         try! result.write(to: URL.applicationSupportDirectory.appending(path: "focus-checks.txt"), atomically: true, encoding: .utf8)
     }
 }

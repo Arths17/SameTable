@@ -143,6 +143,30 @@ struct FocusStateTests {
         assert(sharedRestored == sharedState)
         cooperation.commitments[0].audience = ["alice"]
         assert(cooperation.visible(to: "bob", blocked: []).periods.isEmpty)
+        var emptyRoom = FocusState()
+        do { try emptyRoom.decoratePersonally(NookStyle(decorations: [.window])); fatalError("Locked items must be refused") }
+        catch FocusStateError.invalidDecoration { }
+        var decorated = restored
+        let earnedLook = NookStyle(theme: .afterHours, decorations: [.rug, .fern, .bookshelf, .window, .pennant], accessory: .flower)
+        try decorated.decoratePersonally(earnedLook)
+        let permanent = decorated.unlockedNookRewards
+        decorated.personalUnlocked = permanent
+        decorated.history.removeAll()
+        assert(decorated.unlockedNookRewards == permanent && decorated.nookStyle == earnedLook, "Privacy history deletion must not remove earned furniture")
+        let roomData = try JSONEncoder().encode(decorated)
+        let roomRestored = try JSONDecoder().decode(FocusState.self, from: roomData)
+        assert(roomRestored.nookStyle == earnedLook)
+        assert(NookStyle.legacy(days: 30).decorations == [.rug, .fern, .bookshelf, .window])
+        assert(NookProgress(keptPromises: 7).unlocked.contains(.garden))
+        assert(!NookProgress(keptPromises: 7).unlocked.contains(.window))
+        assert(NookProgress(legacyDays: 30).unlocked.contains(.pennant))
+        var arriving = NookStyle()
+        arriving.welcomeNewFurniture(from: [], to: NookProgress(keptPromises: 1).unlocked)
+        assert(arriving.decorations == [.rug])
+        arriving.decorations.remove(.rug)
+        arriving.welcomeNewFurniture(from: NookProgress(keptPromises: 1).unlocked, to: NookProgress(keptPromises: 2).unlocked)
+        assert(arriving.decorations.isEmpty, "Putting a piece away must not make it reappear after every reward")
+        print("PASS: permanent room rewards, locked-item refusal, wardrobe persistence, legacy nook migration")
         print("PASS: shared UTC periods, audience/block filtering, linked solo outbox and offline shared intent recovery")
         print("PASS: personal commitments, outcome linkage, daily/weekly recurrence, DST, archive retention, local recap")
         print("PASS: overlap, expiry, recovery, release, elapsed time, offline history/outbox, persistence failures, migration, progression, age screening")

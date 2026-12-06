@@ -7,6 +7,7 @@ struct TableView: View {
     @State private var showChair = false
     @State private var confirmLeave = false
     @State private var confirmClose = false
+    @State private var showNook = false
     @State private var sent: Set<String> = []
 
     private static let cheers = ["You've got this.", "One more page.", "Proud of you.", "Saving your seat."]
@@ -33,7 +34,10 @@ struct TableView: View {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 Text(t.name).font(Theme.display).foregroundStyle(Theme.ink)
 
-                NookScene(level: model.nookLevel(t), seats: model.nookSeats(t), lampOn: live != nil, label: model.nookLabel(t))
+                NookScene(level: model.nookLevel(t), seats: model.nookSeats(t), lampOn: live != nil, label: model.nookLabel(t), style: model.nookStyle(for: t))
+                let kept = model.cooperation(t.id).nook?.keptPromises ?? 0
+                Text("\(kept) promises kept together. Everything earned stays.").font(Theme.hand(24)).foregroundStyle(Theme.ink)
+                Button("Arrange the shared nook") { showNook = true }.buttonStyle(QuietButtonStyle())
                 if let live {
                     TimelineView(.periodic(from: .now, by: 30)) { ctx in
                         Text("Open until \(TimeText.time(live.endsAt)) · \(TimeText.words(live.endsAt.timeIntervalSince(ctx.date))) left")
@@ -131,7 +135,8 @@ struct TableView: View {
         .confirmationDialog("Leave \(t.name)?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Leave", role: .destructive) { model.run { try await model.backend.leaveTable(t.id) } }
         } message: { Text("Your streak here goes with you. You can be invited back.") }
-        .sheet(isPresented: $showChair) { PullUpChairView(table: t) }
+        .sheet(isPresented: $showChair, onDismiss: { model.revealStudy() }) { PullUpChairView(table: t) }
+        .sheet(isPresented: $showNook) { NookStudioView(groupID: t.id) }
         .task { await model.refreshCooperation(t.id) }
         .refreshable { await model.refreshCooperation(t.id, force: true); model.syncHistory(manual: true) }
         .onAppear { model.watch(t.id, token: "table", on: true) }

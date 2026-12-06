@@ -64,6 +64,8 @@ extension FirebaseBackend {
                 }
             }
         }
+        let room = try await cooperationDB.collection("groups").document(tableID).collection("nook").document("main").getDocument(source: .server)
+        if let data = room.data() { result.nook = Self.decodeNook(data) }
         result.hasMore = result.nextCursor != nil || (result.historyLimited ?? false)
         return result
     }
@@ -93,22 +95,49 @@ extension FirebaseBackend {
         let item = ref.collection("entries").document(entry.id)
         let period = ref.collection("periods").document(uid + "_" + String(entry.period))
         let source = String(entry.id.dropFirst(uid.count + 1))
+        let group = cooperationDB.collection("groups").document(entry.groupID)
+        let roomRef = group.collection("nook").document("main")
+        let awardID = entry.commitmentID + "_" + uid + "_" + String(entry.period)
+        let awardRef = group.collection("roomAwards").document(awardID)
         do {
-        _ = try await cooperationDB.runTransaction { transaction, error in
-            do {
-                if try transaction.getDocument(item).exists { return nil }
-                let old = try transaction.getDocument(period).data() ?? [:]
-                transaction.setData(["userID": uid, "sourceID": source, "outcome": entry.outcome.rawValue,
-                                     "occurredAt": Timestamp(date: entry.occurredAt), "period": entry.period,
-                                     "minutes": entry.minutes, "at": FieldValue.serverTimestamp()], forDocument: item)
-                transaction.setData(["userID": uid, "period": entry.period,
-                                     "done": (old["done"] as? Int ?? 0) + (entry.outcome == .done ? 1 : 0),
-                                     "partly": (old["partly"] as? Int ?? 0) + (entry.outcome == .partly ? 1 : 0),
-                                     "notToday": (old["notToday"] as? Int ?? 0) + (entry.outcome == .no ? 1 : 0),
-                                     "lastEntryID": entry.id], forDocument: period)
-                return nil
-            } catch let failure as NSError { error?.pointee = failure; return nil }
-        }
+            _ = try await cooperationDB.runTransaction { transaction, error in
+                do {
+                    if try transaction.getDocument(item).exists { return nil }
+                    let old = try transaction.getDocument(period).data() ?? [:]
+                    let promise = try transaction.getDocument(ref).data() ?? [:]
+                    let done = (old["done"] as? Int ?? 0) + (entry.outcome == .done ? 1 : 0)
+                    let target = promise["target"] as? Int ?? 1
+                    var room: NookProgress?
+                    if done >= target, try !transaction.getDocument(awardRef).exists {
+                        let previous = try transaction.getDocument(roomRef).data()
+                        var progress = previous.map(Self.decodeNook) ?? NookProgress()
+                        let previousRewards = progress.unlocked
+                        let members = try transaction.getDocument(group).data()?["members"] as? [String] ?? []
+                        let candidate = members.contains(entry.legacyUserID ?? "") ? (entry.legacyUserID ?? uid) : uid
+                        let days = try transaction.getDocument(group.collection("streaks").document(candidate)).data()?["days"] as? Int ?? 0
+                        if days > progress.legacyDays { progress.legacyDays = days; progress.legacyUserID = candidate }
+                        if previous == nil { progress.style = .legacy(days: progress.legacyDays) }
+                        progress.keptPromises += 1
+                        progress.style.welcomeNewFurniture(from: previousRewards, to: progress.unlocked)
+                        progress.lastAwardID = awardID
+                        room = progress
+                    }
+                    // All reads precede writes. The entry, period, one-time award and room advance atomically.
+                    transaction.setData(["userID": uid, "sourceID": source, "outcome": entry.outcome.rawValue,
+                                         "occurredAt": Timestamp(date: entry.occurredAt), "period": entry.period,
+                                         "minutes": entry.minutes, "at": FieldValue.serverTimestamp()], forDocument: item)
+                    transaction.setData(["userID": uid, "period": entry.period, "done": done,
+                                         "partly": (old["partly"] as? Int ?? 0) + (entry.outcome == .partly ? 1 : 0),
+                                         "notToday": (old["notToday"] as? Int ?? 0) + (entry.outcome == .no ? 1 : 0),
+                                         "lastEntryID": entry.id], forDocument: period)
+                    if let room {
+                        transaction.setData(["userID": uid, "commitmentID": entry.commitmentID, "period": entry.period,
+                                             "at": FieldValue.serverTimestamp()], forDocument: awardRef)
+                        transaction.setData(Self.nookFields(room), forDocument: roomRef)
+                    }
+                    return nil
+                } catch let failure as NSError { error?.pointee = failure; return nil }
+            }
         } catch {
             // Optimistic mobile transactions can race with another delivery of this exact intent.
             // A confirmed existing entry is success; never try to rewrite or increment it again.
@@ -117,6 +146,41 @@ extension FirebaseBackend {
                saved.data()?["outcome"] as? String == entry.outcome.rawValue { return }
             throw error
         }
+    }
+
+    func decorateNook(tableID: String, style: NookStyle, legacyUserID: String?) async throws {
+        let uid = try cooperationUID()
+        let group = cooperationDB.collection("groups").document(tableID)
+        let ref = group.collection("nook").document("main")
+        _ = try await cooperationDB.runTransaction { transaction, error in
+            do {
+                var room = try transaction.getDocument(ref).data().map(Self.decodeNook) ?? NookProgress()
+                let members = try transaction.getDocument(group).data()?["members"] as? [String] ?? []
+                let candidate = members.contains(legacyUserID ?? "") ? (legacyUserID ?? uid) : uid
+                let days = try transaction.getDocument(group.collection("streaks").document(candidate)).data()?["days"] as? Int ?? 0
+                if days > room.legacyDays { room.legacyDays = days; room.legacyUserID = candidate }
+                room.style = style
+                transaction.setData(Self.nookFields(room), forDocument: ref)
+                return nil
+            } catch let failure as NSError { error?.pointee = failure; return nil }
+        }
+    }
+
+    private nonisolated static func decodeNook(_ data: [String: Any]) -> NookProgress {
+        let values = data["style"] as? [String: Any] ?? [:]
+        let decorations = Set(NookDecoration.allCases.filter { values[$0.rawValue] as? Bool == true })
+        let style = NookStyle(theme: (values["theme"] as? String).flatMap(NookRoomTheme.init(rawValue:)) ?? .library,
+                              decorations: decorations, accessory: (values["accessory"] as? String).flatMap(NibAccessory.init(rawValue:)) ?? .none)
+        return NookProgress(keptPromises: data["keptPromises"] as? Int ?? 0, legacyDays: data["legacyDays"] as? Int ?? 0,
+                            legacyUserID: data["legacyUserID"] as? String ?? "", lastAwardID: data["lastAwardID"] as? String ?? "",
+                            style: style, updatedAt: (data["updatedAt"] as? Timestamp)?.dateValue() ?? .distantPast)
+    }
+
+    private nonisolated static func nookFields(_ room: NookProgress) -> [String: Any] {
+        var style: [String: Any] = ["theme": room.style.theme.rawValue, "accessory": room.style.accessory.rawValue]
+        for item in NookDecoration.allCases { style[item.rawValue] = room.style.decorations.contains(item) }
+        return ["keptPromises": room.keptPromises, "legacyDays": room.legacyDays, "legacyUserID": room.legacyUserID,
+                "lastAwardID": room.lastAwardID, "style": style, "updatedAt": FieldValue.serverTimestamp()]
     }
 
     func changeCommitment(tableID: String, commitmentID: String, audience: [String], archived: Bool) async throws {

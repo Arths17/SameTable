@@ -53,10 +53,10 @@ struct StudyingView: View {
                 if p.isSolo {
                     NookScene(level: model.journal.state.nookLevel, seats: [
                         NookSeatInfo(id: "personal", name: "You", goal: p.goal, mood: .focused, cover: 0, present: true, pencil: true)
-                    ], lampOn: seated, arrived: seated, label: "Your nook. Focusing on \(p.goal)")
+                    ], lampOn: seated, arrived: seated, label: "Your nook. Focusing on \(p.goal)", style: model.journal.state.nookStyle)
                 } else if let table {
                     NookScene(level: model.nookLevel(table), seats: model.nookSeats(table), lampOn: seated, highlight: model.me?.id, arrived: seated,
-                              label: model.nookLabel(table))
+                              label: model.nookLabel(table), style: model.nookStyle(for: table))
                 }
 
                 if p.lockedMyself && p.releasedAt == nil {

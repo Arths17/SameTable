@@ -178,6 +178,67 @@ service cloud.firestore {
         let day = math.floor(date.toMillis() / 86400000);
         return cadence == 'One commitment' ? 0 : (cadence == 'Every day' ? day : math.floor((day + 3) / 7));
       }
+      // Persistent group spaces. Counters can only advance with a unique, proven kept-promise award.
+      function validNookStyle(s, earned) {
+        return s.keys().hasAll(['theme', 'accessory', 'rug', 'fern', 'bookshelf', 'window', 'pennant'])
+          && s.keys().hasOnly(['theme', 'accessory', 'rug', 'fern', 'bookshelf', 'window', 'pennant'])
+          && s.rug is bool && s.fern is bool && s.bookshelf is bool && s.window is bool && s.pennant is bool
+          && (!s.rug || earned >= 1) && (!s.fern || earned >= 3) && (!s.bookshelf || earned >= 7)
+          && (!s.window || earned >= 14) && (!s.pennant || earned >= 30)
+          && (s.theme == 'library' || (s.theme == 'garden' && earned >= 7) || (s.theme == 'afterHours' && earned >= 14))
+          && (s.accessory == 'none' || (s.accessory == 'scarf' && earned >= 3)
+              || (s.accessory == 'glasses' && earned >= 7) || (s.accessory == 'flower' && earned >= 14));
+      }
+      function validNookLegacy(n) {
+        let days = resource == null ? 0 : resource.data.legacyDays;
+        let person = resource == null ? '' : resource.data.legacyUserID;
+        return n.legacyDays is int && n.legacyDays >= days && n.legacyUserID is string
+          && ((n.legacyDays == days && n.legacyUserID == person)
+              || (n.legacyDays > days && n.legacyUserID in get(/databases/$(database)/documents/groups/$(g)).data.members
+                  && get(/databases/$(database)/documents/groups/$(g)/streaks/$(n.legacyUserID)).data.days >= n.legacyDays));
+      }
+      function earnedNookIncrement(n) {
+        let awardPath = /databases/$(database)/documents/groups/$(g)/roomAwards/$(n.lastAwardID);
+        let award = getAfter(awardPath).data;
+        return n.keptPromises == (resource == null ? 0 : resource.data.keptPromises) + 1
+          && !exists(awardPath) && award.userID == uid() && award.at == request.time;
+      }
+      match /nook/{room} {
+        allow read: if signedIn() && isMember(g);
+        allow create, update: if signedIn() && isMember(g) && room == 'main'
+          && request.resource.data.keys().hasAll(['keptPromises', 'legacyDays', 'legacyUserID', 'lastAwardID', 'style', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['keptPromises', 'legacyDays', 'legacyUserID', 'lastAwardID', 'style', 'updatedAt'])
+          && request.resource.data.keptPromises is int && request.resource.data.keptPromises >= 0
+          && request.resource.data.lastAwardID is string && request.resource.data.updatedAt == request.time
+          && validNookLegacy(request.resource.data)
+          && validNookStyle(request.resource.data.style, (request.resource.data.keptPromises >= request.resource.data.legacyDays ? request.resource.data.keptPromises : request.resource.data.legacyDays))
+          && ((request.resource.data.keptPromises == (resource == null ? 0 : resource.data.keptPromises)
+                && request.resource.data.lastAwardID == (resource == null ? '' : resource.data.lastAwardID))
+              || earnedNookIncrement(request.resource.data));
+        allow delete: if false;
+      }
+      match /roomAwards/{awardID} {
+        allow get: if signedIn() && isMember(g)
+          && (!exists(/databases/$(database)/documents/groups/$(g)/roomAwards/$(awardID)) || resource.data.userID == uid());
+        allow list: if signedIn() && isMember(g) && resource.data.userID == uid();
+        allow create: if signedIn() && isMember(g)
+          && request.resource.data.keys().hasOnly(['userID', 'commitmentID', 'period', 'at'])
+          && request.resource.data.userID == uid() && request.resource.data.period is int
+          && request.resource.data.commitmentID is string && request.resource.data.commitmentID.matches('^[a-zA-Z0-9_.-]{1,128}$')
+          && awardID == request.resource.data.commitmentID + '_' + uid() + '_' + string(request.resource.data.period)
+          && request.resource.data.at == request.time
+          && validNookAward(request.resource.data, awardID);
+        allow update, delete: if false;
+      }
+      function validNookAward(a, awardID) {
+        let promise = get(/databases/$(database)/documents/groups/$(g)/commitments/$(a.commitmentID)).data;
+        let period = getAfter(/databases/$(database)/documents/groups/$(g)/commitments/$(a.commitmentID)/periods/$(uid() + '_' + string(a.period))).data;
+        let room = getAfter(/databases/$(database)/documents/groups/$(g)/nook/main).data;
+        let oldRoom = get(/databases/$(database)/documents/groups/$(g)/nook/main);
+        return uid() in promise.audience && period.userID == uid() && period.period == a.period && period.done >= promise.target
+          && room.lastAwardID == awardID && room.keptPromises == (oldRoom == null ? 0 : oldRoom.data.keptPromises) + 1;
+      }
+
       match /commitments/{c} {
         allow get: if signedIn() && isMember(g)
           && (!exists(/databases/$(database)/documents/groups/$(g)/commitments/$(c)) || uid() in resource.data.audience);

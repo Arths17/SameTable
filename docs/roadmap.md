@@ -14,8 +14,11 @@
 - Durable account-scoped creation/join/check-in intents, atomic replay-safe counters, bounded retries, cached paginated reads, visible pending/partial summaries. Narrow-only audiences prevent surprise history sharing; privacy changes require server acceptance.
 - Gates passed: native builds, lifecycle/controller/offline tests and 52 emulator rules tests. **Live activation awaits approved Firestore rules deployment**; no deployment performed. Historical deletion/retention review remains a launch concern in docs/compliance.md.
 
-## 3. Nib and spaces
-- Persistent personal/shared decoration, accessories and themes earned by completed work. No decay, loss, pay-to-win or punitive rankings. Preserve current nook assets.
+## 3. Nib and spaces — core progression implemented
+- Permanent shared nooks, unique kept-promise awards per participant/period, atomic room counters and verified carry-forward of earlier study milestones.
+- One room editor for personal/shared spaces; woven rug, fern, bookshelf, night window, pennant, three room themes and three Nib accessories, drawn in the established style.
+- New furniture arrives once; removed pieces stay on the shelf. Unlocks do not decay, and personal history removal preserves earned cosmetics. Offline layout replay cannot overwrite earned counters.
+- Gates: 59 emulator tests, Foundation progression/recovery tests and native builds. Physical-device blocking and live rules activation remain separate gates.
 
 ## 4. Apple experience
 - Useful widgets, Live Activities, App Intents, optional reminders; real-device lifecycle tests. Accessibility, light/dark, haptics throughout.
@@ -24,7 +27,7 @@
 - Investigate StoreKit 2, premium customization/schedules/reports and optional cosmetic purchases. Core focus, basic blocking, friends and all safety features remain free. Pricing ($2.99–$4.99/month candidate) and live products require approval.
 
 ## Current work
-Phase 2 is implemented, tested and recorded in GitHub. Continue into persistent cooperative progression and customization. Physical-device Screen Time verification gates only the blocking feature's release. Firestore deployment gates live new-schema features, not local implementation or emulator testing.
+Phase 2 and the core Phase 3 progression system are implemented. Continue with useful native experience improvements, starting with an opt-in, privacy-conscious session-end reminder. Physical-device Screen Time verification gates only the blocking feature's release. Firestore deployment gates live new-schema features, not local implementation or emulator testing.
 
 ## Verification record
 See docs/verification.md for commands, results and remaining manual checks. Routine commits and verified pushes to Arths17/SameTable are authorized. No rules deployment, paid services or publishing authorized. Preserve history and remote-locking; no force-pushes or branch deletions.

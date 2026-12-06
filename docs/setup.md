@@ -23,3 +23,6 @@ Actual extension bundle IDs currently in the preserved project: Monitor `com.ath
 
 ## Cooperative accountability
 Shared promises use `groups/{g}/commitments/{id}` with `participants`, `periods` and `entries` subcollections. New rules are emulator-tested only, not deployed. Old live rules reject this new schema; pending work remains local. Deploying rules requires explicit approval. Debug `-focusPreview -previewCooperation` seeds fictional shared progress without Firebase. Shared caches/intents remain inside the existing account-partitioned journal. See docs/spark-limits.md for read/write bounds and docs/compliance.md for privacy/retention limits.
+
+## Persistent spaces
+Shared room state is `groups/{g}/nook/main`; immutable `roomAwards` prove unique kept-promise contributions. Styling is validated against earned progress and existing-member legacy streak proofs. Personal style/unlocks remain in the account-partitioned local journal. Latest accepted shared layout wins; counters never decrease. Preview the room editor with `-focusPreview -previewCooperation -previewNook`. These new rules remain undeployed.

@@ -19,6 +19,7 @@ struct BestieLockApp: App {
             preview.guestAccess = true
             if ProcessInfo.processInfo.arguments.contains("-previewSession"), preview.participation == nil {
                 _ = preview.startSolo(minutes: 25, goal: "Finish chapter three", activity: .reading, lockMyself: false)
+                preview.revealStudy()
             }
             _model = State(initialValue: preview)
             return

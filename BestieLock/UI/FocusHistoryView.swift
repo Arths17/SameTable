@@ -17,7 +17,7 @@ struct FocusHistoryView: View {
                     Text("Real work, little by little.").font(Theme.hand(30, relativeTo: .title)).foregroundStyle(Theme.ink)
                     Text("\(model.journal.state.completedGoals) goals finished · \(model.history.reduce(0) { $0 + $1.minutes }) minutes focused")
                         .font(Theme.headline).foregroundStyle(Theme.ink)
-                    Text("Your nook grows at 3, 7, 14 and 30 finished goals. Every decoration stays.")
+                    Text("Finished goals bring new pieces for your nook. Keep what you earn and arrange it your way.")
                         .font(.footnote).foregroundStyle(Theme.inkSoft)
                     if model.history.isEmpty {
                         Text("Your first page is waiting. Pick something small to finish.").foregroundStyle(Theme.inkSoft)
