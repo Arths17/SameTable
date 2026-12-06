@@ -76,6 +76,8 @@ struct TableView: View {
                                 Image(systemName: sent.contains(m.id) ? "checkmark" : "paperplane").frame(width: Theme.minTap, height: Theme.minTap)
                             }
                             .accessibilityLabel("Cheer or nudge \(m.displayName)")
+                            SafetyMenu(userId: m.id, name: m.displayName, groupId: t.id) { Image(systemName: "flag").frame(width: Theme.minTap, height: Theme.minTap) }
+                                .accessibilityLabel("Report or block \(m.displayName)")
                         }
                     }
                     .frame(minHeight: Theme.minTap)
@@ -95,6 +97,8 @@ struct TableView: View {
                                 Text("\(model.name(of: n.fromId)) · \(n.at.formatted(.relative(presentation: .named)))").font(.footnote).foregroundStyle(Theme.inkSoft)
                             }
                             Spacer()
+                            SafetyMenu(userId: n.fromId, name: model.name(of: n.fromId), kind: .message, groupId: t.id, excerpt: n.text) { Image(systemName: "flag").frame(width: Theme.minTap, height: Theme.minTap) }
+                                .accessibilityLabel("Report or block \(model.name(of: n.fromId))")
                             Button { model.run { try await model.backend.deleteNote(n.id, in: t.id) } } label: { Image(systemName: "xmark").frame(width: Theme.minTap, height: Theme.minTap) }
                                 .accessibilityLabel("Throw away this note")
                         }
@@ -110,6 +114,7 @@ struct TableView: View {
             }
             .padding(Theme.Space.xl)
         }
+        .contentMargins(.top, 20, for: .scrollContent)
         .contentMargins(.bottom, 96, for: .scrollContent)
         .background(PaperBackground(lamp: live == nil ? 0.2 : 0.8))
         .navigationBarTitleDisplayMode(.inline)

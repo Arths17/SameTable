@@ -24,6 +24,7 @@ final class FirebaseBackend: BackendService {
     private var snap = Snapshot()
     private var profiles: [String: UserProfile] = [:]
     private var friendshipDocs: [QueryDocumentSnapshot] = []
+    private var blockDocs: [QueryDocumentSnapshot] = []
     private var memberGroupDocs: [QueryDocumentSnapshot] = []
     private var invitedGroupDocs: [QueryDocumentSnapshot] = []
     private var groupDocs: [QueryDocumentSnapshot] { memberGroupDocs + invitedGroupDocs }
@@ -65,7 +66,7 @@ final class FirebaseBackend: BackendService {
         authHandle = Auth.auth().addStateDidChangeListener { [weak self] _, user in
             guard let self else { return }
             self.detach()
-            self.profiles = [:]; self.friendshipDocs = []; self.memberGroupDocs = []; self.invitedGroupDocs = []
+            self.profiles = [:]; self.friendshipDocs = []; self.blockDocs = []; self.memberGroupDocs = []; self.invitedGroupDocs = []
             self.resetTables()
             self.snap = Snapshot()
             if let user {
@@ -145,6 +146,9 @@ final class FirebaseBackend: BackendService {
         listen(db.collection("friendships").whereField("members", arrayContains: uid), "friends") { [weak self] docs in
             self?.friendshipDocs = docs; self?.loadProfiles(me: uid)
         }
+        listen(db.collection("userBlocks").whereField("blocker", isEqualTo: uid), "blocked people") { [weak self] docs in
+            self?.blockDocs = docs; self?.loadProfiles(me: uid)
+        }
         listen(db.collection("groups").whereField("members", arrayContains: uid), "tables") { [weak self] docs in
             self?.memberGroupDocs = docs; self?.syncTableListeners(me: uid); self?.loadProfiles(me: uid)
         }
@@ -158,6 +162,7 @@ final class FirebaseBackend: BackendService {
         for d in friendshipDocs { (d.data()["members"] as? [String])?.forEach { ids.insert($0) } }
         for d in groupDocs { for k in ["members", "invited"] { (d.data()[k] as? [String])?.forEach { ids.insert($0) } } }
         for notes in notesByTable.values { notes.forEach { ids.insert($0.fromId) } }
+        for d in blockDocs { if let b = d.data()["blocked"] as? String { ids.insert(b) } }
         ids.remove(me)
         let missing = ids.filter { profiles[$0] == nil }
         func rebuild() { rebuildFriends(me: me); rebuildTables(me: me) }
@@ -174,6 +179,7 @@ final class FirebaseBackend: BackendService {
 
     private func rebuildFriends(me: String) {
         let muted = Set(UserDefaults.standard.stringArray(forKey: "mutedFriends") ?? [])
+        snap.blocked = blockDocs.compactMap { ($0.data()["blocked"] as? String).flatMap { profiles[$0] } }.sorted { $0.displayName < $1.displayName }
         snap.friends = friendshipDocs.compactMap { d in
             let x = d.data()
             guard let members = x["members"] as? [String], let other = members.first(where: { $0 != me }),
@@ -483,9 +489,27 @@ final class FirebaseBackend: BackendService {
         if let me { rebuildFriends(me: me) }
     }
 
-    func report(userId: String, reason: String) async throws {
+    func report(userId: String, reason: String, kind: ReportKind, groupId: String?, excerpt: String?) async throws {
         guard let me else { throw BackendError.notSignedIn }
-        try await db.collection("reports").addDocument(data: ["reporter": me, "reported": userId, "reason": String(reason.prefix(100)), "at": FieldValue.serverTimestamp()])
+        var d: [String: Any] = ["reporter": me, "reported": userId, "reason": String(reason.prefix(100)), "kind": kind.rawValue, "at": FieldValue.serverTimestamp()]
+        if let groupId { d["groupId"] = groupId }
+        if let excerpt, !excerpt.isEmpty { d["excerpt"] = String(excerpt.prefix(120)) }
+        do { try await db.collection("reports").addDocument(data: d) } catch { throw refused(error, "Couldn't send that report.") }
+    }
+
+    func block(_ userId: String) async throws {
+        guard let me else { throw BackendError.notSignedIn }
+        let batch = db.batch()
+        batch.setData(["blocker": me, "blocked": userId, "at": FieldValue.serverTimestamp()], forDocument: db.collection("userBlocks").document("\(me)_\(userId)"))
+        if friendshipDocs.contains(where: { $0.documentID == Self.pairId(me, userId) }) {
+            batch.deleteDocument(db.collection("friendships").document(Self.pairId(me, userId)))
+        }
+        do { try await batch.commit() } catch { throw refused(error, "Couldn't block them.") }
+    }
+
+    func unblock(_ userId: String) async throws {
+        guard let me else { throw BackendError.notSignedIn }
+        try await db.collection("userBlocks").document("\(me)_\(userId)").delete()
     }
 
     private static func pairId(_ a: String, _ b: String) -> String { a < b ? "\(a)_\(b)" : "\(b)_\(a)" }
@@ -607,7 +631,7 @@ final class FirebaseBackend: BackendService {
         batch.setData(["kind": kind.rawValue, "fromId": me, "toId": id, "text": t, "at": FieldValue.serverTimestamp()], forDocument: g.collection("notes").document())
         batch.setData(["kind": kind.rawValue, "fromId": me, "toId": id, "at": FieldValue.serverTimestamp()], forDocument: g.collection("marks").document("\(kind.rawValue)_\(me)_\(id)"))
         do { try await batch.commit() }
-        catch { throw refused(error, kind == .nudge ? "Easy. One nudge every 10 minutes." : "Give them a minute before the next cheer.") }
+        catch { throw refused(error, kind == .nudge ? "That didn't go through. One nudge every 10 minutes, to anyone." : "That didn't go through. Try again in a minute.") }
     }
 
     func deleteNote(_ noteId: String, in tableId: String) async throws {

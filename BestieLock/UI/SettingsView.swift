@@ -21,6 +21,13 @@ struct SettingsView: View {
             #if DEBUG
             Section { NavigationLink("Nib gallery") { NibGalleryView() } } header: { SectionLabel("Debug") }
             #endif
+            if !model.snapshot.blocked.isEmpty {
+                Section {
+                    ForEach(model.snapshot.blocked) { p in
+                        HStack { Text(p.displayName); Spacer(); Button("Unblock") { model.run { try await model.backend.unblock(p.id) } } }
+                    }
+                } header: { SectionLabel("Blocked people") }
+            }
             Section {
                 LabeledContent("Username", value: "@\(model.me?.username ?? "")")
                 LabeledContent("Invite code", value: model.snapshot.inviteCode)

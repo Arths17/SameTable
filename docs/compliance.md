@@ -31,9 +31,9 @@ Only Firebase Authentication and Cloud Firestore talk to a server. No analytics,
 
 ## Open gaps (found, not fixed)
 1. **Deleting an account leaves some data.** It removes your profile, username, friendships and streaks and takes you out of tables, but past session entries you wrote (goals, notes) and cheers you sent stay in the table's history. Fixing it needs a user-ID field on those documents and a rules change (needs your OK to deploy).
-2. **No block button.** There's mute, remove friend, leave table and report. Guideline 1.2 expects a way to block abusive users. Needs building.
+2. ~~No block button.~~ **Done:** Report and Block on every member, message and friend (rules and tests included). Limits: hiding a blocked person is done on your phone, so if you share a table they can still see you and the table. Blocking ends the friendship and stops their cheers, nudges and friend requests (the rules refuse them, and say nothing that reveals the block).
 3. **Support email is a placeholder** (support@sametable.example). Guideline 1.2 wants real contact info.
-4. **Reports have nobody reading them yet.** A person has to review the reports collection in the Firebase console.
+4. **Reports are stored but only a person reads them.** Reports go to the admin-only `reports` collection (no app can read it; open it in the Firebase console), with a copy of the reported message or goal. For now the support email is the other route: the report confirmation tells people to email it for anything urgent. Nobody is notified automatically, because there is no server. Decide who checks it and how often (guideline 1.2 expects timely action).
 5. **App Store Connect:** privacy answers ("nutrition label"), age rating, export compliance, and the privacy policy URL are yours to fill in.
 6. **Acknowledgements screen** for the open-source licences below is not built yet.
 

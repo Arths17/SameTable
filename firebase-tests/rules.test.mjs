@@ -287,10 +287,53 @@ test("the old remote-lock collections are closed for good", async () => {
     await assertFails(setDoc(doc(as("alice"), p), { fromId: "alice", toId: "bob" }));
   }
 });
-test("reports: can file, can't read", async () => {
-  await assertSucceeds(setDoc(doc(as("bob"), "reports/r1"), { reporter: "bob", reported: "alice", reason: "Spam", at: NOW() }));
-  await assertFails(setDoc(doc(as("bob"), "reports/r2"), { reporter: "alice", reported: "bob", reason: "Spam", at: NOW() }));
-  await assertFails(getDoc(doc(as("bob"), "reports/r1")));
+test("reports: can file about a member or a message; can't read, change, spoof or flood fields", async () => {
+  const rep = (db, d, id = "r" + Math.random()) => setDoc(doc(db, "reports", id), { reporter: "bob", reported: "alice", reason: "Spam", at: NOW(), ...d });
+  await assertSucceeds(rep(as("bob"), {}));
+  await assertSucceeds(rep(as("bob"), { kind: "message", groupId: "g1", excerpt: "x".repeat(120) }));
+  await assertSucceeds(rep(as("bob"), { kind: "goal", excerpt: "bad goal" }));
+  await assertFails(rep(as("bob"), { reporter: "alice" }));                    // in someone else's name
+  await assertFails(rep(as("bob"), { reported: "bob" }));                      // about yourself
+  await assertFails(rep(as("bob"), { kind: "whatever" }));
+  await assertFails(rep(as("bob"), { excerpt: "x".repeat(121) }));
+  await assertFails(rep(as("bob"), { reason: "" }));
+  await assertFails(rep(as("bob"), { reason: "x".repeat(101) }));
+  await assertFails(rep(as("bob"), { extra: 1 }));
+  await assertFails(rep(as("bob"), { at: ago(5) }));                           // phone clock
+  await assertFails(setDoc(doc(as("bob"), "reports/r1"), { reporter: "bob", reported: "alice", reason: "Spam", at: NOW() }).then(() => getDoc(doc(as("bob"), "reports/r1"))));
+  await assertFails(updateDoc(doc(as("bob"), "reports/r1"), { reason: "changed" }));
+  await assertFails(deleteDoc(doc(as("bob"), "reports/r1")));
+});
+
+// ---------- blocking ----------
+const blk = (db, blocker, blocked, d = {}) => setDoc(doc(db, "userBlocks", `${blocker}_${blocked}`), { blocker, blocked, at: NOW(), ...d });
+test("block: I can block someone; only I can read or lift it; nobody blocks as someone else", async () => {
+  await assertSucceeds(blk(as("bob"), "bob", "carol"));
+  await assertSucceeds(getDoc(doc(as("bob"), "userBlocks/bob_carol")));
+  await assertFails(getDoc(doc(as("carol"), "userBlocks/bob_carol")));         // the blocked person can't see it
+  await assertSucceeds(getDocs(query(collection(as("bob"), "userBlocks"), where("blocker", "==", "bob"))));
+  await assertFails(getDocs(query(collection(as("carol"), "userBlocks"), where("blocker", "==", "bob"))));
+  await assertFails(deleteDoc(doc(as("carol"), "userBlocks/bob_carol")));
+  await assertFails(blk(as("carol"), "bob", "carol"));                         // in bob's name
+  await assertFails(blk(as("bob"), "bob", "bob"));                             // yourself
+  await assertFails(setDoc(doc(as("bob"), "userBlocks/wrong"), { blocker: "bob", blocked: "dave", at: NOW() }));
+  await assertFails(blk(as("bob"), "bob", "dave", { at: ago(5) }));
+  await assertFails(blk(as("bob"), "bob", "dave", { extra: 1 }));
+  await assertSucceeds(deleteDoc(doc(as("bob"), "userBlocks/bob_carol")));
+});
+test("block: a blocked person can't friend-request the blocker, and the blocker can't ask them either", async () => {
+  await seed((db) => blk(db, "bob", "carol", { at: Timestamp.now() }));
+  const ask = (from, to) => setDoc(doc(as(from), "friendships", pair(from, to)), { members: [from, to].sort(), status: "pending", requestedBy: from, createdAt: NOW() });
+  await assertFails(ask("carol", "bob"));
+  await assertFails(ask("bob", "carol"));
+  await assertSucceeds(ask("carol", "dave"));                                  // others unaffected
+});
+test("block: a blocked person can't send cheers or nudges to the blocker", async () => {
+  await tableSeed();
+  await seed((db) => blk(db, "bob", "carol", { at: Timestamp.now() }));
+  await assertFails(note(as("carol"), { from: "carol", to: "bob" }).commit());
+  await assertFails(note(as("bob"), { from: "bob", to: "carol" }).commit());   // the blocker doesn't message them either
+  await assertSucceeds(note(as("carol"), { from: "carol", to: "alice" }).commit());
 });
 test("everything else is closed", async () => {
   await assertFails(setDoc(doc(as("bob"), "whatever/x"), { a: 1 }));

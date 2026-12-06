@@ -65,7 +65,7 @@ struct StudyingView: View {
                     .buttonStyle(OutlineButtonStyle()).padding(.top, Theme.Space.m)
                 if table?.live?.hostId == model.me?.id {
                     Button("Close the table for everyone…") { confirmClose = true }
-                        .font(.footnote).foregroundStyle(Theme.inkSoft).frame(maxWidth: .infinity, minHeight: Theme.minTap)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink).underline().frame(maxWidth: .infinity, minHeight: Theme.minTap)
                         .confirmationDialog("Close this session for everyone?", isPresented: $confirmClose, titleVisibility: .visible) {
                             Button("Close it for everyone", role: .destructive) { model.closeTable(p.tableId) }
                         } message: { Text("Everyone at the table is asked how it went, and the lamp goes out.") }

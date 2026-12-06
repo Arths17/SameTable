@@ -5,7 +5,6 @@ struct FriendsView: View {
     @Environment(AppModel.self) private var model
     @State private var query = ""
     @State private var busy = false
-    @State private var reporting: Friend?
     @State private var removing: Friend?
 
     var body: some View {
@@ -72,10 +71,11 @@ struct FriendsView: View {
                         Spacer()
                         Menu {
                             Button(f.muted ? "Unmute" : "Mute") { model.run { try await model.backend.setMuted(f.id, muted: !f.muted) } }
-                            Button("Report") { reporting = f }
                             Button("Remove friend", role: .destructive) { removing = f }
                         } label: { Image(systemName: "ellipsis").frame(width: Theme.minTap, height: Theme.minTap) }
                             .accessibilityLabel("Options for \(f.profile.displayName)")
+                        SafetyMenu(userId: f.id, name: f.profile.displayName) { Image(systemName: "flag").frame(width: Theme.minTap, height: Theme.minTap) }
+                            .accessibilityLabel("Report or block \(f.profile.displayName)")
                     }
                     .frame(minHeight: Theme.minTap)
                 }
@@ -86,11 +86,6 @@ struct FriendsView: View {
         .contentMargins(.bottom, 96, for: .scrollContent)
         .background(PaperBackground(lamp: 0.25))
         .toolbar(.hidden, for: .navigationBar)
-        .confirmationDialog("Report \(reporting?.profile.displayName ?? "")?", isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }), titleVisibility: .visible) {
-            ForEach(["Spam", "Bothering me", "Fake account", "Something else"], id: \.self) { reason in
-                Button(reason) { if let f = reporting { model.run { try await model.backend.report(userId: f.id, reason: reason); model.errorText = "Thanks. We'll look." } } }
-            }
-        }
         .confirmationDialog("Remove \(removing?.profile.displayName ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
             Button("Remove", role: .destructive) { if let f = removing { model.run { try await model.backend.removeFriend(f.id) } } }
         }

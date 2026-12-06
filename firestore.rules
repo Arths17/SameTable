@@ -85,6 +85,25 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/friendships/$(pairId(a, b))).data.status == 'accepted';
     }
 
+    // ---------- blocking ----------
+    // userBlocks/{blocker}_{blocked}: "I don't want anything from this person." Only the blocker can write or read it.
+    // Other rules look it up (exists) so a blocked person can't friend-request or message the blocker.
+    function blockedEitherWay(a, b) {
+      return exists(/databases/$(database)/documents/userBlocks/$(a + '_' + b))
+        || exists(/databases/$(database)/documents/userBlocks/$(b + '_' + a));
+    }
+    match /userBlocks/{id} {
+      allow read: if signedIn() && resource.data.blocker == uid();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['blocker', 'blocked', 'at'])
+        && request.resource.data.blocker == uid()
+        && request.resource.data.blocked is string && request.resource.data.blocked != uid()
+        && id == uid() + '_' + request.resource.data.blocked
+        && request.resource.data.at == request.time;
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.blocker == uid();
+    }
+
     // ---------- friends ----------
     // Doc id is the two uids, sorted, joined with "_". Either person can read it, nobody else.
     match /friendships/{pair} {
@@ -101,6 +120,7 @@ service cloud.firestore {
         && request.resource.data.requestedBy == uid()
         && request.resource.data.status == 'pending'
         && request.resource.data.createdAt == request.time
+        && !blockedEitherWay(request.resource.data.members[0], request.resource.data.members[1])
         && exists(/databases/$(database)/documents/profiles/$(request.resource.data.members[0] == uid() ? request.resource.data.members[1] : request.resource.data.members[0]));
       // Only the person who was asked can accept, and accepting changes nothing else.
       allow update: if signedIn() && uid() in resource.data.members && uid() != resource.data.requestedBy
@@ -214,6 +234,7 @@ service cloud.firestore {
           && request.resource.data.fromId == uid()
           && request.resource.data.toId is string && request.resource.data.toId != uid()
           && request.resource.data.toId in get(/databases/$(database)/documents/groups/$(g)).data.members
+          && !blockedEitherWay(uid(), request.resource.data.toId)
           && id == request.resource.data.kind + '_' + uid() + '_' + request.resource.data.toId
           && request.resource.data.at == request.time
           && (resource == null
@@ -229,6 +250,7 @@ service cloud.firestore {
           && request.resource.data.fromId == uid()
           && request.resource.data.toId is string && request.resource.data.toId != uid()
           && request.resource.data.toId in get(/databases/$(database)/documents/groups/$(g)).data.members
+          && !blockedEitherWay(uid(), request.resource.data.toId)
           && request.resource.data.text is string && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 80
           && request.resource.data.at == request.time
           && getAfter(/databases/$(database)/documents/groups/$(g)/marks/$(request.resource.data.kind + '_' + uid() + '_' + request.resource.data.toId)).data.at == request.time;
@@ -264,14 +286,19 @@ service cloud.firestore {
       }
     }
 
-    // Reports go to moderators only (read them in the Firebase console).
+    // Reports go to moderators only: no client can read them (read them in the Firebase console / admin tools).
+    // `kind` says what was reported; `excerpt` keeps a copy of a reported message or goal so it can still be judged after it's deleted.
     match /reports/{id} {
       allow read: if false;
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['reporter', 'reported', 'reason', 'at'])
+        && request.resource.data.keys().hasOnly(['reporter', 'reported', 'reason', 'at', 'kind', 'groupId', 'excerpt'])
+        && request.resource.data.keys().hasAll(['reporter', 'reported', 'reason', 'at'])
         && request.resource.data.reporter == uid()
-        && request.resource.data.reported is string
-        && request.resource.data.reason is string && request.resource.data.reason.size() <= 100
+        && request.resource.data.reported is string && request.resource.data.reported != uid()
+        && request.resource.data.reason is string && request.resource.data.reason.size() >= 1 && request.resource.data.reason.size() <= 100
+        && request.resource.data.get('kind', 'member') in ['member', 'message', 'goal']
+        && (!('groupId' in request.resource.data) || (request.resource.data.groupId is string && request.resource.data.groupId.size() <= 40))
+        && (!('excerpt' in request.resource.data) || (request.resource.data.excerpt is string && request.resource.data.excerpt.size() <= 120))
         && request.resource.data.at == request.time;
       allow update, delete: if false;
     }

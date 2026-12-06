@@ -67,7 +67,12 @@ final class MockBackend: BackendService {
     func setMuted(_ id: String, muted: Bool) async throws {
         if let i = s.friends.firstIndex(where: { $0.id == id }) { s.friends[i].muted = muted; push() }
     }
-    func report(userId: String, reason: String) async throws {}
+    func report(userId: String, reason: String, kind: ReportKind, groupId: String?, excerpt: String?) async throws {}
+    func block(_ userId: String) async throws {
+        if let p = s.friends.first(where: { $0.id == userId })?.profile ?? people.values.first(where: { $0.id == userId }) { s.blocked.append(p) }
+        s.friends.removeAll { $0.id == userId }; push()
+    }
+    func unblock(_ userId: String) async throws { s.blocked.removeAll { $0.id == userId }; push() }
 
     // MARK: Tables
 

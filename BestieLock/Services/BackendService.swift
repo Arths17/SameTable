@@ -22,7 +22,11 @@ protocol BackendService: AnyObject {
     func respondToFriendRequest(from id: String, accept: Bool) async throws
     func removeFriend(_ id: String) async throws
     func setMuted(_ id: String, muted: Bool) async throws
-    func report(userId: String, reason: String) async throws
+    /// Goes to the admin-only reports collection. `excerpt` keeps a copy of the reported message or goal.
+    func report(userId: String, reason: String, kind: ReportKind, groupId: String?, excerpt: String?) async throws
+    /// Hides them from me, stops them messaging me or asking to be friends, and ends any friendship.
+    func block(_ userId: String) async throws
+    func unblock(_ userId: String) async throws
 
     // Tables (2 to 6 friends)
     func createTable(name: String, inviteIds: [String]) async throws

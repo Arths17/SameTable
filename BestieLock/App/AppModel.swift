@@ -67,10 +67,32 @@ final class AppModel {
     var signedIn: Bool { snapshot.signedIn && snapshot.me != nil }
     var needsUsername: Bool { signedIn && (snapshot.me?.username.isEmpty ?? true) }
     var me: UserProfile? { snapshot.me }
-    var tables: [StudyTable] { snapshot.tables.filter { !$0.iAmInvited } }
+    /// Tables as I see them: people I blocked are left out of the rooms, seats and notes.
+    var tables: [StudyTable] {
+        snapshot.tables.filter { !$0.iAmInvited }.map { hidingBlocked($0) }
+    }
+    func hidingBlocked(_ t: StudyTable) -> StudyTable {
+        let b = blockedIds
+        guard !b.isEmpty else { return t }
+        var t = t
+        t.members.removeAll { b.contains($0.id) }
+        t.notes.removeAll { b.contains($0.fromId) }
+        if var live = t.live { live.seats.removeAll { b.contains($0.id) }; t.live = live }
+        return t
+    }
     var tableInvites: [StudyTable] { snapshot.tables.filter { $0.iAmInvited } }
 
-    var friends: [Friend] { snapshot.friends.filter { $0.state == .accepted } }
+    func report(_ userId: String, reason: String, kind: ReportKind = .member, groupId: String? = nil, excerpt: String? = nil) {
+        run { [self] in
+            try await backend.report(userId: userId, reason: reason, kind: kind, groupId: groupId, excerpt: excerpt)
+            errorText = "Thanks. We'll look. For anything urgent, email \(AppConfig.supportEmail)."
+        }
+    }
+    func block(_ userId: String) { run { [self] in try await backend.block(userId) } }
+
+    var blockedIds: Set<String> { Set(snapshot.blocked.map(\.id)) }
+    func isBlocked(_ id: String) -> Bool { blockedIds.contains(id) }
+    var friends: [Friend] { snapshot.friends.filter { $0.state == .accepted && !isBlocked($0.id) } }
     var incomingRequests: [Friend] { snapshot.friends.filter { $0.state == .incomingRequest } }
     var outgoingRequests: [Friend] { snapshot.friends.filter { $0.state == .outgoingRequest } }
     func friend(_ id: String) -> Friend? { snapshot.friends.first { $0.id == id } }
@@ -78,7 +100,7 @@ final class AppModel {
         if id == me?.id { return "You" }
         return friend(id)?.profile.displayName ?? snapshot.tables.lazy.flatMap(\.members).first { $0.id == id }?.displayName ?? "Someone"
     }
-    func table(_ id: String) -> StudyTable? { snapshot.tables.first { $0.id == id } }
+    func table(_ id: String) -> StudyTable? { snapshot.tables.first { $0.id == id }.map { hidingBlocked($0) } }
 
     /// Someone at this table is sitting down right now.
     func isOpen(_ t: StudyTable) -> Bool { t.live?.isOpen(at: now) == true }
