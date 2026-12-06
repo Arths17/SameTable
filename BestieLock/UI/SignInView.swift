@@ -68,6 +68,9 @@ struct SignInView: View {
             .padding(24)
         }
         .scrollDismissesKeyboard(.interactively)
+        // Never keep someone's email or password around after they sign out.
+        .onAppear { name = ""; email = ""; password = "" }
+        .onDisappear { name = ""; email = ""; password = "" }
     }
 
     private func field(_ title: String, text: Binding<String>) -> some View {

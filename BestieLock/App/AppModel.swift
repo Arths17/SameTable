@@ -89,7 +89,7 @@ final class AppModel {
     private func tick() {
         now = .now
         #if canImport(FamilyControls) && canImport(ManagedSettings) && canImport(DeviceActivity)
-        if AppConfig.useRealBlocking { ShieldController.expireIfNeeded(now: now) }
+        if AppConfig.useRealBlocking && blocking is ScreenTimeBlockingService { ShieldController.expireIfNeeded(now: now) }
         #endif
         reconcile()
     }
