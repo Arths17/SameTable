@@ -1,0 +1,62 @@
+# Compliance notes (working notes, not legal advice)
+
+Nothing here claims SameTable is legally compliant. Items marked **LAWYER** need a lawyer before launch. Nothing has been published.
+
+## Who the app is for
+General audience, **ages 13 and over**. A neutral age screen at sign-up asks for a birth year only, never says the cut-off, and blocks the sign-up for under-13s without creating an account. It sends and stores nothing about them; the block is remembered only until the app is closed. Limits: a birth year is self-declared, and a year alone can't tell whether someone born 13 years ago has had their birthday, so that year is turned away (some 13-year-olds are blocked; asking the month fixes it). **LAWYER:** confirm this is enough for COPPA and for any other country you launch in (the UK, EU and others set their own ages).
+
+## Standing rules
+No third-party script or tracker before consent; no session replay or screen recording; fonts bundled; no marketing email or texts without a stored consent record; renewal terms beside any subscribe button; describe features, never clone other apps' characters, art or layouts. (Also in CLAUDE.md.)
+
+## Locking is self-applied
+"Lock myself" (planned) uses Family Controls in its individual mode: a person locks their own apps on their own phone, for focus and productivity. Nobody can lock, unlock or approve anything on someone else's phone, and no database field or rule lets one user command another's device. Apple's terms bar using the framework to manage another adult's device. App choices stay on the device. **LAWYER / Apple:** the Family Controls distribution request must describe it this way.
+
+## What we collect, and where it lives
+All in Google Firebase on the free plan. Cloud Firestore is in the US multi-region (nam5). Sign-in data is in Firebase Authentication.
+| Data | Why | Where |
+|---|---|---|
+| Email, password (hashed by Google), account ID | sign-in | Firebase Authentication |
+| First name, username, invite code, time zone | find friends, show you | Firestore |
+| Friend list and requests | who you can invite | Firestore |
+| Table names, members, invites | tables | Firestore |
+| Session times, your goal and how it went (80 characters each), "locked myself" flag, "still here" times | the table view | Firestore |
+| Cheers and nudges (80 characters), who sent them | messages between members | Firestore |
+| Streak counts and week minutes | streaks and recap | Firestore |
+| Reports you file | safety | Firestore, readable only by us |
+| Google's own server logs (IP address, device info) | operating Firebase | Google |
+Not collected: location, contacts, photos, advertising ID, analytics, crash reports, **push tokens** (push was removed with remote locking; update this if it comes back), and which apps you lock (stays on the phone).
+
+## Third parties and trackers
+Only Firebase Authentication and Cloud Firestore talk to a server. No analytics, ads, session replay or social SDKs are linked; the app contains no GoogleAppMeasurement code (checked by searching the built app). Firebase's helper libraries add the "app delegate swizzler". **To do:** confirm with a network capture on a real phone before launch. **LAWYER:** whether a consent screen is needed for Firebase's required processing in the regions you launch in.
+
+## Open gaps (found, not fixed)
+1. **Deleting an account leaves some data.** It removes your profile, username, friendships and streaks and takes you out of tables, but past session entries you wrote (goals, notes) and cheers you sent stay in the table's history. Fixing it needs a user-ID field on those documents and a rules change (needs your OK to deploy).
+2. **No block button.** There's mute, remove friend, leave table and report. Guideline 1.2 expects a way to block abusive users. Needs building.
+3. **Support email is a placeholder** (support@sametable.example). Guideline 1.2 wants real contact info.
+4. **Reports have nobody reading them yet.** A person has to review the reports collection in the Firebase console.
+5. **App Store Connect:** privacy answers ("nutrition label"), age rating, export compliance, and the privacy policy URL are yours to fill in.
+6. **Acknowledgements screen** for the open-source licences below is not built yet.
+
+## Dependencies and licences
+Linked into the app (Swift packages, all Apache-2.0 unless noted; the licence files were read from the downloaded sources):
+| Package | Licence |
+|---|---|
+| firebase-ios-sdk (FirebaseCore, FirebaseAuth, FirebaseFirestore) | Apache-2.0 |
+| GoogleUtilities, GTMSessionFetcher, app-check, promises, interop-ios-for-google-sdks | Apache-2.0 |
+| grpc-binary (prebuilt gRPC), abseil-cpp-binary | Apache-2.0 (gRPC also bundles BoringSSL and other code with their own notices) |
+| leveldb | BSD-3-Clause |
+| nanopb | zlib |
+| Caveat font (bundled) | SIL Open Font License 1.1 (OFL.txt included) |
+
+Resolved by Swift Package Manager but not linked: GoogleAppMeasurement, GoogleAdsOnDeviceConversion, GoogleDataTransport (the analytics and messaging pieces). Note GoogleAppMeasurement's downloaded binary has separate Google terms; keep it out. Dev tools, not shipped: firebase-tools (MIT), firebase JS SDK and rules-unit-testing (Apache-2.0).
+
+**No AGPL, GPL or other restrictive licence found.** Apache-2.0 and BSD require keeping licence notices: build an Acknowledgements screen. I did not check BoringSSL's and the other bundled notices line by line. **LAWYER:** a quick check of the notice requirements.
+
+## Only you can do
+1. Read, edit and have a lawyer review `docs/legal-drafts.md`, then host it and give App Store Connect the URL.
+2. Replace the placeholder support email and set up the inbox.
+3. Decide who reads reports, and how fast.
+4. Answer App Store Connect's privacy, age-rating and export questions, and request Family Controls distribution (main app plus the monitor, shield and shield-action extensions).
+5. Approve rules changes for account-deletion cleanup and blocking before any deploy.
+6. Run a network capture on a real phone to confirm no other servers are contacted.
+7. Create your business or developer entity details for the Terms (name, country) if you want them in the drafts.

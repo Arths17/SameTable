@@ -6,13 +6,30 @@ struct SignInView: View {
     @State private var name = ""
     @State private var email = ""
     @State private var password = ""
+    @State private var birthYear = ""
     @State private var busy = false
+    @State private var blocked = AgeGate.blockedThisRun
 
     private var ready: Bool {
-        !email.isEmpty && password.count >= 6 && (!creating || !name.trimmingCharacters(in: .whitespaces).isEmpty)
+        !email.isEmpty && password.count >= 6 && (!creating || (!name.trimmingCharacters(in: .whitespaces).isEmpty && !birthYear.isEmpty))
     }
 
     var body: some View {
+        if blocked { blockedScreen } else { form }
+    }
+
+    private var blockedScreen: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.l) {
+            Spacer()
+            NibView(mood: .sigh, cover: 5, size: 90)
+            Text("Sorry, we can't make an account for you.").font(Theme.display).foregroundStyle(Theme.ink)
+            Spacer()
+        }
+        .padding(Theme.Space.xl).frame(maxWidth: .infinity, alignment: .leading)
+        .background(PaperBackground(lamp: 0.2))
+    }
+
+    private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 Text("SameTable").font(Theme.display).foregroundStyle(Theme.ink).padding(.top, Theme.Space.xxl)
@@ -27,7 +44,10 @@ struct SignInView: View {
                 }
                 .pickerStyle(.segmented)
 
-                if creating { TextField("First name", text: $name).textContentType(.givenName).paperField("name") }
+                if creating {
+                    TextField("First name", text: $name).textContentType(.givenName).paperField("name")
+                    TextField("Year you were born", text: $birthYear).keyboardType(.numberPad).paperField("year")
+                }
                 TextField("Email", text: $email)
                     .textContentType(.emailAddress).keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().paperField("email")
@@ -36,6 +56,16 @@ struct SignInView: View {
                     .paperField("password")
 
                 Button(creating ? "Make my account" : "Sign in") {
+                    if creating {
+                        switch AgeGate.check(birthYear) {
+                        case .invalid: model.errorText = "Enter a four-digit year."; return
+                        case .tooYoung:
+                            AgeGate.blockedThisRun = true; blocked = true
+                            name = ""; email = ""; password = ""; birthYear = ""    // nothing is sent or kept
+                            return
+                        case .ok: break
+                        }
+                    }
                     busy = true
                     Task {
                         _ = await model.attempt {
@@ -65,8 +95,8 @@ struct SignInView: View {
         .scrollDismissesKeyboard(.interactively)
         .background(PaperBackground(lamp: 0.6))
         // Never keep someone's email or password around after they sign out.
-        .onAppear { name = ""; email = ""; password = "" }
-        .onDisappear { name = ""; email = ""; password = "" }
+        .onAppear { name = ""; email = ""; password = ""; birthYear = "" }
+        .onDisappear { name = ""; email = ""; password = ""; birthYear = "" }
     }
 }
 

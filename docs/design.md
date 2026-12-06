@@ -2,6 +2,9 @@
 
 A study app for small private groups of friends. A late-night library with people you know. (Old Offlimits remote-locking design: branch `remote-locking`.)
 
+## Lock myself (planned, not built yet)
+A lock is **self-applied**: you choose it, on your own phone, for your own focus and productivity, which is how Apple's Family Controls terms allow it. There is no database field, rule or code that lets one person lock, unlock or approve anything on another person's phone, and no push or relay. Friends only ever see a small lock icon on your seat. Planned pieces: "Apps I lock" picker (on-device), an optional toggle in Pull up a chair, ending early with a 30-second wait and an optional why, 2 emergency unblocks a day on the device, optional study-hours schedule (DeviceActivity needs at least 15 minutes), and a Shield screen with Nib and the table's name. A "lock me too" invite to table members would be an in-app message the member can say yes to; a push for it needs a push server we don't have.
+
 ## Rules that don't bend
 - Private groups of people who already know each other. No strangers in v1.
 - **Nobody manages anyone else's device.** Apple's Family Controls terms bar managing another adult's device and allow individuals to manage their own for focus and productivity. The only Screen Time feature is an optional "lock myself" that starts, ends and lives on your own phone. Copy always says "you chose this".

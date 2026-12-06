@@ -31,3 +31,19 @@ nonisolated enum TableRules {
         return u
     }
 }
+
+/// A neutral age screen at sign-up. Asks for a birth year only, never says what the right answer is, never sends or stores the answer.
+nonisolated enum AgeGate {
+    enum Result: Equatable { case ok, tooYoung, invalid }
+    static let minimumAge = 13
+    /// Only a year is asked, so someone born in (this year - 13) may or may not be 13 yet. That year is treated as too young:
+    /// it can never let a child in, at the cost of turning away some 13-year-olds. (Asking for the month too would fix that.)
+    static func check(_ text: String, now: Date = .now, calendar: Calendar = .init(identifier: .gregorian)) -> Result {
+        let year = calendar.component(.year, from: now)
+        guard let born = Int(text.trimmingCharacters(in: .whitespaces)), (1900...year).contains(born) else { return .invalid }
+        return born <= year - (minimumAge + 1) ? .ok : .tooYoung
+    }
+    /// Remembered only while the app is running, so trying again with another year right away doesn't work.
+    /// Never written to disk or sent anywhere: we keep nothing about someone who is too young.
+    nonisolated(unsafe) static var blockedThisRun = false
+}
