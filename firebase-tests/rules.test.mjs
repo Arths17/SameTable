@@ -18,14 +18,14 @@ const pair = (a, b) => (a < b ? `${a}_${b}` : `${b}_${a}`);
 const today = () => Math.floor(Date.now() / 86400000);
 const ago = (mins) => Timestamp.fromMillis(Date.now() - mins * 60000);
 
-// alice = locker, bob = locked person, carol = outsider, dave = another friend
+// alice, bob, carol, dave, erin, fay, gus = people; g1 is a table
 async function seed(fn) { await env.withSecurityRulesDisabled(async (c) => fn(c.firestore())); }
 beforeEach(async () => {
   await env.clearFirestore();
   await seed(async (db) => {
-    for (const u of ["alice", "bob", "carol", "dave"]) {
+    for (const u of ["alice", "bob", "carol", "dave", "erin", "fay", "gus"]) {
       await setDoc(doc(db, "profiles", u), { username: u, displayName: u });
-      await setDoc(doc(db, "users", u), { inviteCode: `OFF-${u.slice(0, 1).toUpperCase()}222`, timeZone: "UTC", blockingEnabled: true, emergency: { day: 0, count: 0 }, createdAt: Timestamp.now() });
+      await setDoc(doc(db, "users", u), { inviteCode: `TBL-${u.slice(0, 1).toUpperCase()}222`, timeZone: "UTC", createdAt: Timestamp.now() });
     }
     await setDoc(doc(db, "friendships", pair("alice", "bob")), { members: ["alice", "bob"], status: "accepted", requestedBy: "alice", createdAt: Timestamp.now() });
     await setDoc(doc(db, "friendships", pair("alice", "dave")), { members: ["alice", "dave"], status: "pending", requestedBy: "alice", createdAt: Timestamp.now() });
@@ -45,9 +45,7 @@ function lockBatch(db, { id = "b1", from = "alice", to = "bob", minutes = 30, un
   b.set(doc(db, "blocks", id), data);
   if (lockDoc) b.set(doc(db, "activeBlocks", to), { blockId: id, fromId: from, startedAt: NOW(), lockMinutes: lm });
   return b;
-}
-
-// ---------- friend requests ----------
+}// ---------- friend requests ----------
 test("friend request: I can ask someone who exists; they can accept; nobody else can", async () => {
   await assertSucceeds(setDoc(doc(as("carol"), "friendships", pair("carol", "bob")), { members: ["bob", "carol"], status: "pending", requestedBy: "carol", createdAt: NOW() }));
   await assertFails(updateDoc(doc(as("carol"), "friendships", pair("carol", "bob")), { status: "accepted" })); // can't accept my own
@@ -81,366 +79,213 @@ test("friend list query: scoped to me works, unscoped does not", async () => {
   await assertFails(getDocs(query(collection(as("bob"), "friendships"), where("members", "array-contains", "alice"))));
 });
 
-// ---------- permission (consent) ----------
-test("permission: only the person being locked can grant it, and only to a friend", async () => {
-  await assertSucceeds(allow(as("bob"), "bob", "alice"));
-  await assertFails(allow(as("alice"), "bob", "alice"));            // alice can't grant on bob's behalf
-  await assertFails(allow(as("carol"), "carol", "alice"));          // not friends
-  await assertFails(allow(as("bob"), "bob", "dave"));               // dave hasn't accepted
-  await assertFails(setDoc(doc(as("bob"), "permissions", "wrong"), { blockee: "bob", blocker: "alice", members: ["bob", "alice"], createdAt: NOW() }));
-});
-test("permission: blocker and blockee read it, strangers don't; only blockee can take it back", async () => {
-  await grant("bob", "alice");
-  await assertSucceeds(getDoc(doc(as("alice"), "permissions/bob_alice")));
-  await assertSucceeds(getDoc(doc(as("bob"), "permissions/bob_alice")));
-  await assertFails(getDoc(doc(as("carol"), "permissions/bob_alice")));
-  await assertFails(deleteDoc(doc(as("alice"), "permissions/bob_alice")));
-  await assertSucceeds(deleteDoc(doc(as("bob"), "permissions/bob_alice")));
-});
-
-// ---------- locking ----------
-test("lock: works with consent", async () => {
-  await grant("bob", "alice");
-  await assertSucceeds(lockBatch(as("alice")).commit());
-  await assertSucceeds(getDoc(doc(as("bob"), "blocks/b1")));
-});
-test("lock: NOT without the person's one-time yes", async () => {
-  await assertFails(lockBatch(as("alice")).commit());
-});
-test("lock: a yes to one person isn't a yes to another (alice vs dave)", async () => {
-  await seed((db) => setDoc(doc(db, "friendships", pair("bob", "dave")), { members: ["bob", "dave"], status: "accepted", requestedBy: "bob", createdAt: Timestamp.now() }));
-  await grant("bob", "alice");
-  await assertFails(lockBatch(as("dave")).commit());
-});
-test("lock: consent is one-way (alice allowing bob doesn't let alice lock bob)", async () => {
-  await grant("alice", "bob");
-  await assertFails(lockBatch(as("alice")).commit());
-  await assertSucceeds(lockBatch(as("bob"), { from: "bob", to: "alice", id: "b2" }).commit());
-});
-test("lock: taking permission back stops new locks", async () => {
-  await grant("bob", "alice");
-  await seed((db) => deleteDoc(doc(db, "permissions/bob_alice")));
-  await assertFails(lockBatch(as("alice")).commit());
-});
-test("lock: not after unfriending, even if the old yes is still there", async () => {
-  await grant("bob", "alice");
-  await seed((db) => deleteDoc(doc(db, "friendships", pair("alice", "bob"))));
-  await assertFails(lockBatch(as("alice")).commit());
-});
-test("lock: not if the person turned blocking off", async () => {
-  await grant("bob", "alice");
-  await seed((db) => updateDoc(doc(db, "users/bob"), { blockingEnabled: false }));
-  await assertFails(lockBatch(as("alice")).commit());
-});
-
-test("lock length: any whole number of minutes from 1 to a year, nothing else", async () => {
-  await grant("bob", "alice");
-  for (const minutes of [1, 5, 15, 45, 61, 120, 600, 1440, 10080, 525600]) {
-    await env.clearFirestore(); await beforeEachSeed(); await grant("bob", "alice");
-    await assertSucceeds(lockBatch(as("alice"), { minutes }).commit());
-  }
-  await env.clearFirestore(); await beforeEachSeed(); await grant("bob", "alice");
-  for (const minutes of [0, -1, -30, 525601, 100000000, 30.5, "30"]) {
-    await assertFails(lockBatch(as("alice"), { minutes }).commit());
-  }
-});
-test("indefinite lock: allowed with consent, stored as 0 minutes", async () => {
-  await grant("bob", "alice");
-  await assertSucceeds(lockBatch(as("alice"), { until: true }).commit());
-});
-async function beforeEachSeed() {
-  await seed(async (db) => {
-    for (const u of ["alice", "bob", "carol"]) {
-      await setDoc(doc(db, "profiles", u), { username: u, displayName: u });
-      await setDoc(doc(db, "users", u), { inviteCode: `OFF-${u.slice(0, 1).toUpperCase()}222`, timeZone: "UTC", blockingEnabled: true, emergency: { day: 0, count: 0 }, createdAt: Timestamp.now() });
-    }
-    await setDoc(doc(db, "friendships", pair("alice", "bob")), { members: ["alice", "bob"], status: "accepted", requestedBy: "alice", createdAt: Timestamp.now() });
-  });
-}
-test("indefinite lock: 0 minutes means indefinite and nothing else may use it", async () => {
-  await grant("bob", "alice");
-  await assertFails(lockBatch(as("alice"), { minutes: 0 }).commit());                         // timed lock of 0 minutes
-  await assertFails(lockBatch(as("alice"), { until: true, lockMinutes: 60 }).commit());       // "until unlocked" with a time
-  await assertFails(lockBatch(as("alice"), { until: true, lockMinutes: 720 }).commit());      // the old 12-hour trick is gone
-});
-test("lock: start time must be the server's, not the phone's", async () => {
-  await grant("bob", "alice");
-  await assertFails(lockBatch(as("alice"), { startedAt: Timestamp.fromMillis(Date.now() + 3600_000) }).commit()); // future start stretches the lock
-  await assertFails(lockBatch(as("alice"), { startedAt: Timestamp.now() }).commit());                               // phone clock, not server time
-});
-test("lock: message is capped at 80 characters", async () => {
-  await grant("bob", "alice");
-  await assertFails(lockBatch(as("alice"), { message: "x".repeat(81) }).commit());
-  await assertSucceeds(lockBatch(as("alice"), { message: "x".repeat(80) }).commit());
-});
-test("lock: can't send in someone else's name, can't skip the one-lock marker", async () => {
-  await grant("bob", "alice");
-  await assertFails(lockBatch(as("carol"), { from: "alice", to: "bob" }).commit());
-  await assertFails(lockBatch(as("alice"), { lockDoc: false }).commit());
-});
-test("lock: one at a time. A second is refused while the first runs, and allowed once it has run out", async () => {
-  await grant("bob", "alice");
-  await seed((db) => setDoc(doc(db, "friendships", pair("bob", "carol")), { members: ["bob", "carol"], status: "accepted", requestedBy: "bob", createdAt: Timestamp.now() }));
-  await grant("bob", "carol");
-  await assertSucceeds(lockBatch(as("alice")).commit());
-  await assertFails(lockBatch(as("carol"), { from: "carol", id: "b2" }).commit());   // bob is already locked
-  await assertFails(lockBatch(as("alice"), { id: "b3" }).commit());                  // even by the same person
-  // time passes: the first lock was 31 minutes ago and only lasted 30
-  await seed((db) => setDoc(doc(db, "activeBlocks/bob"), { blockId: "b1", fromId: "alice", startedAt: ago(31), lockMinutes: 30 }));
-  await assertSucceeds(lockBatch(as("carol"), { from: "carol", id: "b2" }).commit());
-});
-test("lock: still running at 29 of 30 minutes means still refused", async () => {
-  await grant("bob", "alice");
-  await seed((db) => setDoc(doc(db, "activeBlocks/bob"), { blockId: "old", fromId: "carol", startedAt: ago(29), lockMinutes: 30 }));
-  await assertFails(lockBatch(as("alice")).commit());
-});
-test("indefinite lock: never frees up by itself, however long it has been", async () => {
-  await grant("bob", "alice");
-  await seed((db) => setDoc(doc(db, "activeBlocks/bob"), { blockId: "old", fromId: "carol", startedAt: ago(60 * 24 * 400), lockMinutes: 0 }));
-  await assertFails(lockBatch(as("alice")).commit());
-  // only ending it (by the locker) frees the person
-  await seed(async (db) => { await setDoc(doc(db, "blocks/old"), { members: ["carol", "bob"], fromId: "carol", toId: "bob", untilUnlocked: true, lockMinutes: 0, startedAt: ago(60 * 24 * 400), status: "active" }); });
-  const db = as("carol"); const b = writeBatch(db);
-  b.update(doc(db, "blocks/old"), { status: "ended", endedAt: NOW(), endReason: "unlockedBySender" });
-  b.delete(doc(db, "activeBlocks/bob"));
-  await assertSucceeds(b.commit());                       // the locker unlocks...
-  await assertSucceeds(lockBatch(as("alice"), { id: "next" }).commit());   // ...and now someone else can lock bob
-});
-test("lock: strangers can't read locks", async () => {
-  await grant("bob", "alice"); await lockBatch(as("alice")).commit();
-  await assertFails(getDoc(doc(as("carol"), "blocks/b1")));
-  await assertFails(getDoc(doc(as("carol"), "activeBlocks/bob")));
-  await assertSucceeds(getDoc(doc(as("alice"), "activeBlocks/bob")));
-  await assertFails(getDocs(collection(as("carol"), "blocks")));
-});
-
-// ---------- ending a lock ----------
-async function locked() { await grant("bob", "alice"); await lockBatch(as("alice")).commit(); }
-const endBatch = (db, reason, extra = (b) => {}) => {
-  const b = writeBatch(db);
-  b.update(doc(db, "blocks/b1"), { status: "ended", endedAt: NOW(), endReason: reason });
-  b.delete(doc(db, "activeBlocks/bob"));
-  extra(b);
-  return b;
-};
-test("end: the person who locked can unlock any time", async () => {
-  await locked();
-  await assertSucceeds(endBatch(as("alice"), "unlockedBySender").commit());
-});
-test("end: the locked person can't use the locker's unlock, a stranger can't end anything", async () => {
-  await locked();
-  await assertFails(endBatch(as("bob"), "unlockedBySender").commit());
-  await assertFails(endBatch(as("carol"), "unlockedBySender").commit());
-  await assertFails(endBatch(as("alice"), "emergency").commit());            // not the locker's reason
-  await assertFails(endBatch(as("alice"), "expired").commit());
-});
-test("end: ending must also clear the one-lock marker", async () => {
-  await locked();
-  const db = as("alice"); const b = writeBatch(db);
-  b.update(doc(db, "blocks/b1"), { status: "ended", endedAt: NOW(), endReason: "unlockedBySender" });
-  await assertFails(b.commit());
-});
-test("end: can't rewrite the lock's length or who it's for", async () => {
-  await locked();
-  await assertFails(updateDoc(doc(as("alice"), "blocks/b1"), { lockMinutes: 1 }));
-  await assertFails(updateDoc(doc(as("alice"), "blocks/b1"), { toId: "carol" }));
-  await assertFails(updateDoc(doc(as("bob"), "blocks/b1"), { lockMinutes: 1 }));
-});
-test("emergency: 2 a day, the 3rd is refused, and the locker is told", async () => {
-  const emergency = (db, id, count) => {
-    const b = writeBatch(db);
-    b.update(doc(db, "blocks", id), { status: "ended", endedAt: NOW(), endReason: "emergency" });
-    b.delete(doc(db, "activeBlocks/bob"));
-    b.update(doc(db, "users/bob"), { emergency: { day: today(), count } });
-    b.set(doc(db, "activity", `${id}_emergencyUnblock`), { kind: "emergencyUnblock", actorId: "bob", toId: "alice", at: NOW() });
-    return b;
-  };
-  await grant("bob", "alice");
-  await assertSucceeds(lockBatch(as("alice"), { id: "e1" }).commit());
-  await assertSucceeds(emergency(as("bob"), "e1", 1).commit());
-  await assertSucceeds(lockBatch(as("alice"), { id: "e2" }).commit());
-  await assertSucceeds(emergency(as("bob"), "e2", 2).commit());
-  await assertSucceeds(lockBatch(as("alice"), { id: "e3" }).commit());
-  await assertFails(emergency(as("bob"), "e3", 3).commit());   // the 3rd is refused
-  await assertFails(emergency(as("bob"), "e3", 2).commit());   // and so is not counting it
-  // the locker can see both emergencies they were told about
-  await assertSucceeds(getDoc(doc(as("alice"), "activity/e1_emergencyUnblock")));
-  await assertSucceeds(getDoc(doc(as("alice"), "activity/e2_emergencyUnblock")));
-});
-test("emergency: can't skip the counter or the heads-up to the locker", async () => {
-  await locked();
-  const db = as("bob");
-  await assertFails(endBatch(db, "emergency", (b) => b.set(doc(db, "activity/b1_emergencyUnblock"), { kind: "emergencyUnblock", actorId: "bob", toId: "alice", at: NOW() })).commit()); // no counter
-  await assertFails(endBatch(db, "emergency", (b) => b.update(doc(db, "users/bob"), { emergency: { day: today(), count: 1 } })).commit());                                                       // no heads-up
-});
-test("emergency: yesterday's uses don't count", async () => {
-  await locked();
-  await seed((db) => updateDoc(doc(db, "users/bob"), { emergency: { day: today() - 1, count: 2 } }));
-  const db = as("bob");
-  await assertSucceeds(endBatch(db, "emergency", (b) => {
-    b.update(doc(db, "users/bob"), { emergency: { day: today(), count: 1 } });
-    b.set(doc(db, "activity/b1_emergencyUnblock"), { kind: "emergencyUnblock", actorId: "bob", toId: "alice", at: NOW() });
-  }).commit());
-});
-test("turn blocking off: always allowed, ends the lock, and the locker is told", async () => {
-  await locked();
-  const db = as("bob");
-  await assertFails(endBatch(db, "turnedOff").commit());   // without flipping the switch or telling anyone
-  await assertSucceeds(endBatch(db, "turnedOff", (b) => {
-    b.update(doc(db, "users/bob"), { blockingEnabled: false });
-    b.set(doc(db, "activity/b1_blockingTurnedOff"), { kind: "blockingTurnedOff", actorId: "bob", toId: "alice", at: NOW() });
-  }).commit());
-});
-test("withdraw: taking permission back ends the lock at once and tells the locker", async () => {
-  await locked();
-  const db = as("bob");
-  await assertFails(endBatch(db, "withdrawn").commit());   // permission still there
-  await assertSucceeds(endBatch(db, "withdrawn", (b) => {
-    b.delete(doc(db, "permissions/bob_alice"));
-    b.set(doc(db, "activity/b1_withdrew"), { kind: "withdrew", actorId: "bob", toId: "alice", at: NOW() });
-  }).commit());
-});
-
-// ---------- asking to be unlocked ----------
-const ask = (db, a = { kind: "minutes", minutes: 15 }, id = "b1", from = "bob", to = "alice", message) =>
-  setDoc(doc(db, "unblockRequests", id), { blockId: id, fromId: from, toId: to, members: [from, to], ask: a, status: "pending", createdAt: NOW(), ...(message === undefined ? {} : { message }) });
-const fresh = async () => { await env.clearFirestore(); await beforeEachSeed(); await locked(); };
-test("ask: the locked person can ask for a break (5, 15, 30 or any length up to a day) or a full unlock", async () => {
-  for (const a of [{ kind: "minutes", minutes: 5 }, { kind: "minutes", minutes: 15 }, { kind: "minutes", minutes: 30 }, { kind: "minutes", minutes: 1 },
-                   { kind: "minutes", minutes: 47 }, { kind: "minutes", minutes: 1440 }, { kind: "indefinitely" }]) {
-    await fresh(); await assertSucceeds(ask(as("bob"), a));
-  }
-});
-test("ask: nothing silly, nobody else", async () => {
-  await fresh();
-  for (const a of [{ kind: "minutes", minutes: 0 }, { kind: "minutes", minutes: -5 }, { kind: "minutes", minutes: 1441 }, { kind: "minutes", minutes: 5.5 },
-                   { kind: "minutes", minutes: "5" }, { kind: "forever" }, { kind: "indefinitely", minutes: 5 }, { kind: "minutes" }]) {
-    await assertFails(ask(as("bob"), a));
-  }
-  await assertFails(ask(as("alice"), { kind: "minutes", minutes: 15 }, "b1", "alice", "bob"));   // the locker can't ask themselves
-  await assertFails(ask(as("carol"), { kind: "minutes", minutes: 15 }, "b1", "carol", "alice"));
-});
-test("ask: a short message is fine, a long or odd one is not", async () => {
-  await fresh(); await assertSucceeds(ask(as("bob"), { kind: "minutes", minutes: 15 }, "b1", "bob", "alice", "exam is over at 3"));
-  await fresh(); await assertSucceeds(ask(as("bob"), { kind: "minutes", minutes: 15 }, "b1", "bob", "alice", "x".repeat(80)));
-  await fresh(); await assertFails(ask(as("bob"), { kind: "minutes", minutes: 15 }, "b1", "bob", "alice", "x".repeat(81)));
-  await fresh(); await assertFails(ask(as("bob"), { kind: "minutes", minutes: 15 }, "b1", "bob", "alice", 12345));
-});
-test("ask: can't ask about a lock that has ended", async () => {
-  await locked(); await assertSucceeds(endBatch(as("alice"), "unlockedBySender").commit());
-  await assertFails(ask(as("bob")));
-});
-test("answer: only the locker answers, and the locked person can't approve themselves", async () => {
-  await locked(); await ask(as("bob"));
-  await assertFails(updateDoc(doc(as("bob"), "unblockRequests/b1"), { status: "approved" }));
-  await assertFails(updateDoc(doc(as("carol"), "unblockRequests/b1"), { status: "approved" }));
-  await assertSucceeds(updateDoc(doc(as("alice"), "unblockRequests/b1"), { status: "declined" }));
-  await assertFails(updateDoc(doc(as("alice"), "unblockRequests/b1"), { status: "approved" }));  // already answered
-});
-test("approve 'for good': ends the lock, but only with the request approved in the same batch", async () => {
-  await locked(); await ask(as("bob"), { kind: "indefinitely" });
-  await assertFails(endBatch(as("alice"), "requestApproved").commit());   // not approved
-  const db = as("alice");
-  await assertSucceeds(endBatch(db, "requestApproved", (b) => b.update(doc(db, "unblockRequests/b1"), { status: "approved" })).commit());
-});
-test("approve 'for N minutes': pauses for exactly the asked time", async () => {
-  await locked(); await ask(as("bob"), { kind: "minutes", minutes: 15 });
-  const db = as("alice");
-  const pause = (minutes) => { const b = writeBatch(db); b.update(doc(db, "unblockRequests/b1"), { status: "approved" }); b.update(doc(db, "blocks/b1"), { pausedAt: NOW(), pauseMinutes: minutes }); return b; };
-  await assertFails(pause(60).commit());   // asked 15, can't give 60
-  await assertFails(pause(5).commit());    // ...or less
-  await assertSucceeds(pause(15).commit());
-});
-test("approve a custom break: the lock pauses for exactly the asked custom time", async () => {
-  await locked(); await ask(as("bob"), { kind: "minutes", minutes: 47 });
-  const db = as("alice");
-  const b = writeBatch(db); b.update(doc(db, "unblockRequests/b1"), { status: "approved" }); b.update(doc(db, "blocks/b1"), { pausedAt: NOW(), pauseMinutes: 47 });
-  await assertSucceeds(b.commit());
-});
-test("pause: can't be set without an approved request", async () => {
-  await locked();
-  await assertFails(updateDoc(doc(as("alice"), "blocks/b1"), { pausedAt: NOW(), pauseMinutes: 15 }));
-  await assertFails(updateDoc(doc(as("bob"), "blocks/b1"), { pausedAt: NOW(), pauseMinutes: 15 }));
-});
-test("ask again after a break has run out, but not while it's running", async () => {
-  await locked(); await ask(as("bob"), { kind: "minutes", minutes: 15 });
-  const db = as("alice"); const b = writeBatch(db);
-  b.update(doc(db, "unblockRequests/b1"), { status: "approved" }); b.update(doc(db, "blocks/b1"), { pausedAt: NOW(), pauseMinutes: 15 });
-  await b.commit();
-  await assertFails(updateDoc(doc(as("bob"), "unblockRequests/b1"), { status: "pending", ask: { kind: "minutes", minutes: 5 }, createdAt: NOW() })); // break still on
-  await seed((db) => updateDoc(doc(db, "blocks/b1"), { pausedAt: ago(20) }));                                                                        // 20 min ago: the 15 min break is over
-  await assertSucceeds(updateDoc(doc(as("bob"), "unblockRequests/b1"), { status: "pending", ask: { kind: "minutes", minutes: 5 }, message: "one more?", createdAt: NOW() }));
-});
-test("ask again after 'not now'", async () => {
-  await locked(); await ask(as("bob"));
-  await updateDoc(doc(as("alice"), "unblockRequests/b1"), { status: "declined" });
-  await assertSucceeds(updateDoc(doc(as("bob"), "unblockRequests/b1"), { status: "pending", ask: { kind: "indefinitely" }, createdAt: NOW() }));
-});
-
-// ---------- telling the locker ----------
-test("activity: only about people you allowed, only as yourself; only they can read it", async () => {
-  await grant("bob", "alice");
-  const a = (db, data, id = "x1") => setDoc(doc(db, "activity", id), { at: NOW(), ...data });
-  await assertSucceeds(a(as("bob"), { kind: "screenTimeRevoked", actorId: "bob", toId: "alice" }));
-  await assertFails(a(as("bob"), { kind: "screenTimeRevoked", actorId: "alice", toId: "bob" }, "x2"));  // forged actor
-  await assertFails(a(as("bob"), { kind: "screenTimeRevoked", actorId: "bob", toId: "carol" }, "x3"));  // never allowed carol: no spam
-  await assertFails(a(as("bob"), { kind: "madeUp", actorId: "bob", toId: "alice" }, "x4"));
-  await assertSucceeds(getDoc(doc(as("alice"), "activity/x1")));
-  await assertFails(getDoc(doc(as("bob"), "activity/x1")));
-  await assertFails(getDoc(doc(as("carol"), "activity/x1")));
-});
-
-// ---------- groups ----------
+// ---------- tables (groups of 2 to 6) ----------
 const mkGroup = (db, invited = ["bob", "carol"]) => setDoc(doc(db, "groups/g1"), { name: "Crew", createdBy: "alice", members: ["alice"], invited, createdAt: NOW() });
-test("groups: make one, accept, decline, leave; can't add yourself or others", async () => {
+test("tables: make one, accept, decline, leave; can't add yourself or others", async () => {
   await assertSucceeds(mkGroup(as("alice")));
-  await assertFails(setDoc(doc(as("bob"), "groups/g2"), { name: "x", createdBy: "bob", members: ["bob", "carol"], invited: [], createdAt: NOW() })); // can't add carol directly
-  await assertFails(updateDoc(doc(as("dave"), "groups/g1"), { members: ["alice", "dave"] }));                                                       // not invited
+  await assertFails(setDoc(doc(as("bob"), "groups/g2"), { name: "x", createdBy: "bob", members: ["bob", "carol"], invited: [], createdAt: NOW() }));
+  await assertFails(updateDoc(doc(as("dave"), "groups/g1"), { members: ["alice", "dave"] }));
   await assertSucceeds(updateDoc(doc(as("bob"), "groups/g1"), { members: ["alice", "bob"], invited: ["carol"] }));
-  await assertFails(updateDoc(doc(as("carol"), "groups/g1"), { members: ["alice", "bob", "carol", "dave"], invited: [] }));                          // slipping dave in
-  await assertSucceeds(updateDoc(doc(as("carol"), "groups/g1"), { invited: [] }));                                                                  // decline
-  await assertSucceeds(updateDoc(doc(as("bob"), "groups/g1"), { members: ["alice"] }));                                                             // leave
+  await assertFails(updateDoc(doc(as("carol"), "groups/g1"), { members: ["alice", "bob", "carol", "dave"], invited: [] }));
+  await assertSucceeds(updateDoc(doc(as("carol"), "groups/g1"), { invited: [] }));
+  await assertSucceeds(updateDoc(doc(as("bob"), "groups/g1"), { members: ["alice"] }));
   await assertFails(getDoc(doc(as("dave"), "groups/g1")));
   await assertSucceeds(getDocs(query(collection(as("alice"), "groups"), where("members", "array-contains", "alice"))));
 });
-async function groupWithConsent() {
-  await mkGroup(as("alice"));
-  await updateDoc(doc(as("bob"), "groups/g1"), { members: ["alice", "bob"], invited: ["carol"] });
-}
-const gAllow = (db, blockee, blocker, g = "g1") => setDoc(doc(db, "groupPermissions", `${g}__${blockee}__${blocker}`), { groupId: g, blockee, blocker, members: [blockee, blocker], createdAt: NOW() });
-test("group permission: only members, only the person being locked", async () => {
-  await groupWithConsent();
-  await assertSucceeds(gAllow(as("bob"), "bob", "alice"));
-  await assertFails(gAllow(as("alice"), "bob", "alice"));    // alice can't say yes for bob
-  await assertFails(gAllow(as("bob"), "bob", "carol"));      // carol hasn't joined
-  await assertFails(gAllow(as("dave"), "dave", "alice"));    // dave isn't in the group
-});
-test("group lock: needs the group yes, not the friend yes", async () => {
-  await groupWithConsent();
-  await assertFails(lockBatch(as("alice"), { groupId: "g1" }).commit());
-  await gAllow(as("bob"), "bob", "alice");
-  await assertSucceeds(lockBatch(as("alice"), { groupId: "g1" }).commit());
-});
-test("group lock: a friend yes doesn't open a group lock, a group yes doesn't open a direct lock", async () => {
-  await groupWithConsent();
-  await gAllow(as("bob"), "bob", "alice");
-  await assertFails(lockBatch(as("alice")).commit());                       // direct lock needs the direct yes
-  await env.clearFirestore(); await beforeEachSeed(); await groupWithConsent(); await grant("bob", "alice");
-  await assertFails(lockBatch(as("alice"), { groupId: "g1" }).commit());    // group lock needs the group yes
-});
-test("group lock: leaving the group ends the right to lock", async () => {
-  await groupWithConsent(); await gAllow(as("bob"), "bob", "alice");
-  await updateDoc(doc(as("alice"), "groups/g1"), { members: ["bob"] }).catch(() => {});
-  await seed((db) => updateDoc(doc(db, "groups/g1"), { members: ["bob"] }));
-  await assertFails(lockBatch(as("alice"), { groupId: "g1" }).commit());
+test("tables: 6 seats at most", async () => {
+  await assertFails(mkGroup(as("alice"), ["bob", "carol", "dave", "erin", "fay", "gus"])); // 7 people
+  await assertSucceeds(mkGroup(as("alice"), ["bob", "carol", "dave", "erin", "fay"]));     // 6 people
+  await seed((db) => setDoc(doc(db, "groups/g1"), { name: "Crew", createdBy: "alice", members: ["alice", "bob", "carol", "dave", "erin", "fay"], invited: ["gus"], createdAt: Timestamp.now() }));
+  await assertFails(updateDoc(doc(as("gus"), "groups/g1"), { members: ["alice", "bob", "carol", "dave", "erin", "fay", "gus"], invited: [] }));
 });
 
-// ---------- push tokens, reports ----------
-test("push tokens: I write mine, friends can read it, strangers can't", async () => {
-  await assertSucceeds(setDoc(doc(as("bob"), "pushTokens/bob"), { token: "abc", at: NOW() }));
-  await assertFails(setDoc(doc(as("alice"), "pushTokens/bob"), { token: "evil", at: NOW() }));
-  await assertSucceeds(getDoc(doc(as("alice"), "pushTokens/bob")));
-  await assertFails(getDoc(doc(as("carol"), "pushTokens/bob")));
+// alice, bob, carol sit at g1. dave and gus don't.
+const tableSeed = () => seed((db) => setDoc(doc(db, "groups/g1"), { name: "Crew", createdBy: "alice", members: ["alice", "bob", "carol"], invited: [], createdAt: Timestamp.now() }));
+const G = "groups/g1";
+/** The batch the app sends to pull up the first chair. */
+function startBatch(db, { uid = "alice", sid = "s1", minutes = 60, goal = "chapter 3", host = uid, startedAt = NOW(), seat = true, live = true } = {}) {
+  const b = writeBatch(db);
+  b.set(doc(db, `${G}/sessions/${sid}`), { hostId: host, startedAt, plannedMinutes: minutes });
+  if (live) b.set(doc(db, `${G}/live/now`), { sessionId: sid, hostId: uid, startedAt: NOW(), plannedMinutes: minutes });
+  if (seat) b.set(doc(db, `${G}/sessions/${sid}/seats/${uid}`), { goal, joinedAt: NOW(), outcome: "pending", note: "", lockedMyself: false });
+  return b;
+}
+// A table that started (60 - minutesLeft) minutes ago, planned for 60.
+const liveNow = (minutesLeft, host = "alice", sid = "s1") => seed(async (db) => {
+  await setDoc(doc(db, `${G}/sessions/${sid}`), { hostId: host, startedAt: ago(60 - minutesLeft), plannedMinutes: 60 });
+  await setDoc(doc(db, `${G}/live/now`), { sessionId: sid, hostId: host, startedAt: ago(60 - minutesLeft), plannedMinutes: 60 });
+  await setDoc(doc(db, `${G}/sessions/${sid}/seats/${host}`), { goal: "x", joinedAt: ago(60 - minutesLeft), outcome: "pending", note: "", lockedMyself: false });
+});
+const sit = (db, uid, goal = "problem set") => setDoc(doc(db, `${G}/sessions/s1/seats/${uid}`), { goal, joinedAt: NOW(), outcome: "pending", note: "", lockedMyself: false });
+
+test("pull up a chair: a member starts a table; strangers and bad batches can't", async () => {
+  await tableSeed();
+  await assertSucceeds(startBatch(as("alice")).commit());
+  await assertFails(startBatch(as("dave"), { uid: "dave" }).commit());                       // not at this table
+  await assertFails(startBatch(as("alice"), { host: "bob" }).commit());                      // in someone else's name
+  await assertFails(startBatch(as("alice"), { seat: false }).commit());                      // host must sit down too
+  await assertFails(startBatch(as("alice"), { live: false }).commit());                      // must open the table
+  await assertFails(startBatch(as("alice"), { startedAt: ago(1) }).commit());                // phone clock
+});
+test("session length: 15 minutes to 4 hours, whole minutes", async () => {
+  await tableSeed();
+  for (const m of [14, 241, 0, 60.5]) await assertFails(startBatch(as("alice"), { minutes: m, sid: `x${m}` }).commit());
+  await assertSucceeds(startBatch(as("alice"), { minutes: 15, sid: "a" }).commit());
+  await seed((db) => deleteDoc(doc(db, `${G}/live/now`)));
+  await assertSucceeds(startBatch(as("alice"), { minutes: 240, sid: "b" }).commit());
+});
+test("one table at a time: refused while running, allowed once it has run out", async () => {
+  await tableSeed(); await liveNow(30);
+  await assertFails(startBatch(as("bob"), { uid: "bob", sid: "s2" }).commit());
+  await seed((db) => deleteDoc(doc(db, `${G}/live/now`)));
+  await liveNow(-5);                                            // ran out 5 minutes ago
+  await assertSucceeds(startBatch(as("bob"), { uid: "bob", sid: "s2" }).commit());
+});
+test("sit down: members only, with a goal, while the table is open", async () => {
+  await tableSeed(); await liveNow(30);
+  await assertSucceeds(sit(as("bob"), "bob"));
+  await assertFails(sit(as("dave"), "dave"));                                                                                  // not a member
+  await assertFails(sit(as("carol"), "bob"));                                                                                  // someone else's seat
+  await assertFails(sit(as("carol"), "carol", ""));                                                                            // no goal
+  await assertFails(sit(as("carol"), "carol", "x".repeat(81)));                                                                // too long
+  await assertSucceeds(sit(as("carol"), "carol", "x".repeat(80)));
+  await assertFails(setDoc(doc(as("bob"), `${G}/sessions/s1/seats/bob`), { goal: "a", joinedAt: NOW(), outcome: "done", note: "", lockedMyself: false })); // can't start as done
+});
+test("sit down: not after the table ran out", async () => {
+  await tableSeed(); await liveNow(-1);
+  await assertFails(sit(as("bob"), "bob"));
+});
+test("seats and sessions: members read, strangers don't", async () => {
+  await tableSeed(); await liveNow(30);
+  await assertSucceeds(getDoc(doc(as("bob"), `${G}/sessions/s1/seats/alice`)));
+  await assertSucceeds(getDoc(doc(as("bob"), `${G}/sessions/s1`)));
+  await assertSucceeds(getDoc(doc(as("bob"), `${G}/live/now`)));
+  await assertFails(getDoc(doc(as("dave"), `${G}/sessions/s1/seats/alice`)));
+  await assertFails(getDoc(doc(as("dave"), `${G}/live/now`)));
+  await assertFails(deleteDoc(doc(as("bob"), `${G}/sessions/s1`)));                                                           // sessions are never changed
+  await assertFails(updateDoc(doc(as("alice"), `${G}/sessions/s1`), { plannedMinutes: 240 }));
+});
+test("check-out: say how it went once; goal never changes; only your own seat", async () => {
+  await tableSeed(); await liveNow(30);
+  const s = (u) => doc(as(u), `${G}/sessions/s1/seats/alice`);
+  await assertFails(updateDoc(s("bob"), { outcome: "done" }));                                  // not my seat
+  await assertFails(updateDoc(s("alice"), { goal: "something easier" }));
+  await assertFails(updateDoc(s("alice"), { outcome: "crushed it" }));
+  await assertFails(updateDoc(s("alice"), { outcome: "done", note: "x".repeat(81) }));
+  await assertSucceeds(updateDoc(s("alice"), { outcome: "partly", note: "got halfway" }));
+  await assertFails(updateDoc(s("alice"), { outcome: "done" }));                                // no re-writing history
+  await assertSucceeds(updateDoc(s("alice"), { lockedMyself: true }));                          // a note about my own lock is fine
+});
+test("heartbeat: mine only, server time, not faster than about every 2 minutes", async () => {
+  await tableSeed(); await liveNow(30);
+  const beat = (db, u, at = NOW()) => setDoc(doc(db, `${G}/sessions/s1/beats/${u}`), { at });
+  await assertSucceeds(beat(as("bob"), "bob"));
+  await assertFails(beat(as("bob"), "bob"));                                                    // too soon
+  await assertFails(beat(as("carol"), "bob"));                                                  // someone else's
+  await assertFails(beat(as("carol"), "carol", ago(1)));                                        // phone clock
+  await assertFails(beat(as("dave"), "dave"));                                                  // stranger
+  await seed((db) => setDoc(doc(db, `${G}/sessions/s1/beats/bob`), { at: ago(2) }));
+  await assertSucceeds(beat(as("bob"), "bob"));                                                 // 2 minutes later is fine
+  await assertSucceeds(getDoc(doc(as("alice"), `${G}/sessions/s1/beats/bob`)));
+  await assertFails(getDoc(doc(as("dave"), `${G}/sessions/s1/beats/bob`)));
+});
+test("closing the table: host any time, members once it ran out, strangers never", async () => {
+  await tableSeed(); await liveNow(30);
+  await assertFails(deleteDoc(doc(as("bob"), `${G}/live/now`)));
+  await assertFails(deleteDoc(doc(as("dave"), `${G}/live/now`)));
+  await assertSucceeds(deleteDoc(doc(as("alice"), `${G}/live/now`)));
+  await liveNow(-5);
+  await assertSucceeds(deleteDoc(doc(as("bob"), `${G}/live/now`)));
+});
+
+// cheers and nudges
+const note = (db, { kind = "cheer", from = "alice", to = "bob", text = "you got this", mark = true } = {}) => {
+  const b = writeBatch(db);
+  b.set(doc(db, `${G}/notes/${kind}-${from}-${to}-${Math.random()}`), { kind, fromId: from, toId: to, text, at: NOW() });
+  if (mark) b.set(doc(db, `${G}/marks/${kind}_${from}_${to}`), { kind, fromId: from, toId: to, at: NOW() });
+  return b;
+};
+test("cheer: a member can send one to another member, with the mark in the same batch", async () => {
+  await tableSeed();
+  await assertSucceeds(note(as("alice")).commit());
+  await assertFails(note(as("alice"), { mark: false }).commit());                    // no mark, no note
+  await assertFails(note(as("alice"), { to: "dave" }).commit());                     // not at the table
+  await assertFails(note(as("dave"), { from: "dave" }).commit());
+  await assertFails(note(as("alice"), { to: "alice" }).commit());                    // not to yourself
+  await assertFails(note(as("alice"), { from: "bob" }).commit());                    // in someone else's name
+  await assertFails(note(as("alice"), { text: "" }).commit());
+  await assertFails(note(as("alice"), { text: "x".repeat(81) }).commit());
+  await assertFails(note(as("alice"), { kind: "lock", to: "carol" }).commit());      // messages only: no other kinds
+});
+test("nudge: one per person per 10 minutes; a cheer once a minute", async () => {
+  await tableSeed();
+  await assertSucceeds(note(as("alice"), { kind: "nudge" }).commit());
+  await assertFails(note(as("alice"), { kind: "nudge" }).commit());                  // too soon
+  await assertSucceeds(note(as("alice"), { kind: "nudge", to: "carol" }).commit());  // someone else is fine
+  await seed((db) => setDoc(doc(db, `${G}/marks/nudge_alice_bob`), { kind: "nudge", fromId: "alice", toId: "bob", at: ago(11) }));
+  await assertSucceeds(note(as("alice"), { kind: "nudge" }).commit());               // 11 minutes later
+  await assertSucceeds(note(as("alice"), { kind: "cheer" }).commit());
+  await assertFails(note(as("alice"), { kind: "cheer" }).commit());                  // too soon
+  await seed((db) => setDoc(doc(db, `${G}/marks/cheer_alice_bob`), { kind: "cheer", fromId: "alice", toId: "bob", at: ago(2) }));
+  await assertSucceeds(note(as("alice"), { kind: "cheer" }).commit());
+});
+test("notes: only the two people read them; only the receiver deletes; nobody edits", async () => {
+  await tableSeed();
+  await note(as("alice")).commit();
+  const q = (u) => getDocs(query(collection(as(u), `${G}/notes`), where("toId", "==", u)));
+  await assertSucceeds(q("bob"));
+  await assertFails(getDocs(collection(as("carol"), `${G}/notes`)));                // can't list everyone's
+  await assertFails(q("dave"));
+  const id = (await getDocs(query(collection(as("bob"), `${G}/notes`), where("toId", "==", "bob")))).docs[0].id;
+  await assertFails(updateDoc(doc(as("bob"), `${G}/notes/${id}`), { text: "x" }));
+  await assertFails(deleteDoc(doc(as("carol"), `${G}/notes/${id}`)));
+  await assertSucceeds(deleteDoc(doc(as("bob"), `${G}/notes/${id}`)));
+});
+
+// streaks
+const wk = () => Math.floor((today() + 3) / 7);
+async function checkout(db, u, sid, outcome, streak) {
+  const b = writeBatch(db);
+  b.update(doc(db, `${G}/sessions/${sid}/seats/${u}`), { outcome });
+  b.set(doc(db, `${G}/streaks/${u}`), streak);
+  return b;
+}
+const base = (o = {}) => ({ days: 1, lastDay: today(), weekNo: wk(), weekMinutes: 45, lastSessionId: "s1", ...o });
+test("streak: first one needs a seat checked out as done or partly, and a believable number of minutes", async () => {
+  await tableSeed(); await liveNow(30);
+  await seed((db) => setDoc(doc(db, `${G}/sessions/s1/seats/bob`), { goal: "x", joinedAt: ago(30), outcome: "pending", note: "", lockedMyself: false }));
+  await assertFails((await checkout(as("bob"), "bob", "s1", "no", base())).commit());                    // said "not today"
+  await assertFails((await checkout(as("bob"), "bob", "s1", "done", base({ weekMinutes: 61 }))).commit()); // more than the session
+  await assertFails((await checkout(as("bob"), "bob", "s1", "done", base({ days: 5 }))).commit());        // can't start at 5
+  await assertFails((await checkout(as("bob"), "bob", "s1", "done", base({ lastDay: today() - 3 }))).commit());
+  await assertSucceeds((await checkout(as("bob"), "bob", "s1", "done", base())).commit());
+});
+test("streak: next day adds one, a gap starts again, can't count the same session twice, can't write someone else's", async () => {
+  await tableSeed(); await liveNow(30);
+  await seed(async (db) => {
+    await setDoc(doc(db, `${G}/sessions/s1/seats/bob`), { goal: "x", joinedAt: ago(30), outcome: "pending", note: "", lockedMyself: false });
+    await setDoc(doc(db, `${G}/streaks/bob`), { days: 4, lastDay: today() - 1, weekNo: wk(), weekMinutes: 100, lastSessionId: "old" });
+    await setDoc(doc(db, `${G}/streaks/carol`), { days: 9, lastDay: today() - 4, weekNo: wk(), weekMinutes: 100, lastSessionId: "old" });
+    await setDoc(doc(db, `${G}/sessions/s1/seats/carol`), { goal: "x", joinedAt: ago(30), outcome: "pending", note: "", lockedMyself: false });
+  });
+  await assertFails((await checkout(as("bob"), "bob", "s1", "done", base({ days: 7, weekMinutes: 130 }))).commit()); // skipping ahead
+  await assertFails((await checkout(as("bob"), "bob", "s1", "done", base({ days: 5, weekMinutes: 400 }))).commit()); // too many minutes
+  await assertSucceeds((await checkout(as("bob"), "bob", "s1", "done", base({ days: 5, weekMinutes: 130 }))).commit());
+  await assertFails(setDoc(doc(as("alice"), `${G}/streaks/bob`), base({ days: 6, weekMinutes: 160, lastSessionId: "s2" }))); // not alice's streak
+  await assertFails(setDoc(doc(as("bob"), `${G}/streaks/bob`), base({ days: 5, weekMinutes: 175 })));                      // same session counted twice
+  await assertSucceeds((await checkout(as("carol"), "carol", "s1", "partly", base({ days: 1, weekMinutes: 145 }))).commit()); // gap: back to 1
+});
+test("streak: strangers and other people's streaks are closed", async () => {
+  await tableSeed(); await liveNow(30);
+  await assertFails(setDoc(doc(as("bob"), `${G}/streaks/alice`), base()));
+  await assertFails(setDoc(doc(as("dave"), `${G}/streaks/dave`), base()));
+  await assertFails(getDoc(doc(as("dave"), `${G}/streaks/alice`)));
+});
+
+test("the old remote-lock collections are closed for good", async () => {
+  for (const p of ["permissions/alice_bob", "groupPermissions/g__a__b", "blocks/b1", "activeBlocks/bob", "unblockRequests/b1", "activity/a1", "pushTokens/alice"]) {
+    await assertFails(setDoc(doc(as("alice"), p), { fromId: "alice", toId: "bob" }));
+  }
 });
 test("reports: can file, can't read", async () => {
   await assertSucceeds(setDoc(doc(as("bob"), "reports/r1"), { reporter: "bob", reported: "alice", reason: "Spam", at: NOW() }));
