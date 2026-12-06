@@ -45,6 +45,8 @@ struct TableView: View {
                     }
                     if seated {
                         Button("Back to your chair") { model.studyHidden = false }.buttonStyle(AmberButtonStyle())
+                    } else if live.seat(of: model.me?.id ?? "") != nil {
+                        Text("You've checked out of this one. The next session's yours to start.").font(Theme.hand(24)).foregroundStyle(Theme.ink)
                     } else {
                         Button("Sit down") { showChair = true }.buttonStyle(AmberButtonStyle())
                     }

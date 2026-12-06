@@ -9,15 +9,16 @@ struct RecapView: View {
 
     private func summary(_ r: Recap) -> String {
         if r.sessions == 0 { return "A quiet week. The lamp's still warm." }
-        let top = r.rows.first.map { $0.name == model.me?.displayName ? "You" : $0.name } ?? "Someone"
-        return "\(r.sessions) session\(r.sessions == 1 ? "" : "s"), \(TimeLabel.minutes(r.minutes)) between you. \(top) put in the most."
+        let base = "\(r.sessions) session\(r.sessions == 1 ? "" : "s"), \(TimeLabel.minutes(r.minutes)) between you."
+        guard let first = r.rows.first, r.rows.count > 1, first.minutes > r.rows[1].minutes else { return base + " All of you put in about the same." }
+        return base + " \(first.name == model.me?.displayName ? "You" : first.name) put in the most."
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 Text("This week").font(Theme.display).foregroundStyle(Theme.ink)
-                Text("\(model.table(tableId)?.name ?? "Your table") · since \(recap?.weekStart.formatted(.dateTime.weekday(.wide).day().month()) ?? "Monday")")
+                Text("\(model.table(tableId)?.name ?? "Your table") · since Monday")
                     .foregroundStyle(Theme.inkSoft)
                 if let r = recap {
                     GoalCard(text: summary(r), seed: "recap" + tableId)

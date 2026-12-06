@@ -32,6 +32,8 @@ final class AppModel {
     /// The studying screen is tucked away (I went back to the table list). The session carries on.
     var studyHidden = false
     private var promptedCheckOut: String?
+    /// Sessions this phone has seen open. A missing table means "closed" only for one of these, not while the first snapshot is still loading.
+    private var seenSessions: Set<String> = []
     private var watchers: [String: String] = [:]
     private var lastBeatSent = Date.distantPast
     private var ticker: Task<Void, Never>?
@@ -47,6 +49,7 @@ final class AppModel {
         backend.start { [weak self] snap in
             guard let self else { return }
             self.snapshot = snap
+            for t in snap.tables { if let id = t.live?.id { self.seenSessions.insert(id) } }
             self.adoptSeatIfNeeded()
         }
         ticker?.cancel()
@@ -91,8 +94,11 @@ final class AppModel {
     enum Phase { case studying, needsCheckOut }
     var phase: Phase? {
         guard let p = participation else { return nil }
-        let open = table(p.tableId).map { $0.live?.id == p.sessionId } ?? false
-        return (now < p.endsAt && open) ? .studying : .needsCheckOut
+        if now >= p.endsAt { return .needsCheckOut }
+        guard let t = table(p.tableId) else { return .studying }
+        if t.live?.id == p.sessionId { return .studying }
+        // The table moved on (closed, or another session started). Before the first answer arrives, assume it's still open.
+        return (seenSessions.contains(p.sessionId) || t.live != nil) ? .needsCheckOut : .studying
     }
 
     // MARK: Time and the heartbeat
