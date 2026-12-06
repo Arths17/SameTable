@@ -11,7 +11,7 @@ enum AppConfig {
         #endif
     }
     /// Needs the Family Controls capability on a paid team (setup.md, part 1). Flip to true after that works.
-    static let useRealBlocking = false
+    static let useRealBlocking = true
     /// The push relay's address, once it's deployed (docs/instant-block.md). nil means: no push, locks arrive when the app is opened.
     static let pushRelayURL: URL? = nil
     static let supportEmail = "support@offlimits.example"   // TODO: replace before App Review (guideline 1.2 wants contact info)
