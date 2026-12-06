@@ -39,3 +39,31 @@ Test: B asks for a 5 minute break, A approves, B force-quits Offlimits and uses 
 | 2.12 | A tries 45 minutes (edit the build) or locks without permission | Server refuses |
 | 2.13 | Group: B says yes to C only. A tries to lock B via the group | Refused. C can |
 | 2.14 | Change B's phone clock back 1 hour during a lock | Write down what happens (clock tampering) |
+
+---
+
+# Results: real iPhone + Simulator as the locker (Sat 5 Dec 2026)
+iPhone = the person locked (Atharv), Simulator = Maya, live Firebase project, **no push relay**. Reported by the tester, cross-checked against Maya's History where possible.
+
+| Test | Result |
+|---|---|
+| 1. Lock while Offlimits is open: lock screen appears, picked app shows the custom shield with Maya's name, time left and message | **Pass** |
+| 2. A 15-minute lock ends by itself, Offlimits swiped away (18:57:58, no shield at 18:58) | **Pass**. Server history shows it ran out, no unlock/emergency |
+| 2B. A 3-minute lock ends by itself, Offlimits swiped away; tester checked before the 15-minute window could have closed | **Pass** on the tester's report. The short-lock `warningTime` trick works. Exact lift time was not recorded |
+| 3a. Maya unlocks while the app is open: shield lifts | **Pass** |
+| 3b. Maya unlocks while the app is closed | **Inconclusive** (app was still open) |
+| 4. A 5-minute break returns by itself | **Partial pass**: the lock came back with Offlimits in the background (not swiped away). Force-quit variant not tested |
+| 5. Emergency unblock frees the phone, Maya told, counts 1 of 2 | **Pass** (note: this also ended the first 3-minute lock early, so the first run of test 2 was void) |
+| 6. A lock sent while Offlimits is closed | **Pass (expected gap)**: not applied while closed; applied about 2 seconds after opening Offlimits, shield up |
+| 7. Take permission back during a lock | **Pass**: freed instantly, Maya told, Maya can no longer lock |
+
+## Not tested / still open
+- **Instant locking with the app closed** needs the push relay (not deployed) and the Notification Service Extension. Unknown: whether that extension may change shields. Nothing here shows it works.
+- The break returning with Offlimits **force-quit**.
+- Unlock while closed (3b).
+- Focus modes, Low Power Mode, airplane mode, no network.
+- Lock/shield behaviour after the iPhone restarts.
+
+## Found during the test
+- The shield's OK button was unreadable and the icon dark on dark. Fixed in `ShieldConfigurationExtension` (commit "Shield: readable OK button…"); needs a fresh install on the phone to see.
+- An early test mix-up: a lock on the phone was ended by the emergency button, not by the timer. Don't use the emergency button during timing tests.
