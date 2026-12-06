@@ -11,6 +11,7 @@ final class AppModel {
     /// Shown as a banner. Cleared by the UI.
     var errorText: String?
     let journal: FocusJournal
+    let reminders: FocusReminderService
     var participation: Participation? { journal.state.active }
     var history: [FocusRecord] { journal.state.history }
     var personalCommitments: [FocusCommitment] { (journal.state.commitments ?? []).filter { !$0.archived } }
@@ -37,6 +38,7 @@ final class AppModel {
     private var syncing = false
     private var lastSync = Date.distantPast
     private var startingSession = false
+    private var focusNeedsReveal = false
     private var releasedSessions: Set<String> = []
     /// Why my own lock couldn't go up (e.g. no apps chosen).
     private(set) var lockProblem: String?
@@ -47,7 +49,8 @@ final class AppModel {
     private var ticker: Task<Void, Never>?
     private var started = false
 
-    init(backend: BackendService, blocking: BlockingService, journal: FocusJournal = FocusJournal()) {
+    init(backend: BackendService, blocking: BlockingService, journal: FocusJournal = FocusJournal(), reminders: FocusReminderService? = nil) {
+        if let reminders { self.reminders = reminders } else { self.reminders = .live() }
         self.journal = journal
         self.backend = backend
         self.blocking = blocking
@@ -80,6 +83,7 @@ final class AppModel {
             self.adoptSeatIfNeeded()
             if snap.me != nil { UserDefaults.standard.removeObject(forKey: "participation") }
             self.reconcileLock()
+            self.reminders.reconcile(session: self.participation, owner: self.journal.owner)
         }
         ticker?.cancel()
         ticker = Task { [weak self] in
@@ -247,14 +251,18 @@ final class AppModel {
                                       commitmentGroupID: commitments.first(where: { $0.id == commitmentID })?.groupID)
         try journal.update { try $0.begin(session) }
         lastBeatSent = .now
+        focusNeedsReveal = true
         studyHidden = true // The setup sheet's onDismiss reveals focus after its transition completes.
         lockProblem = nil
         reconcileLock()
+        reminders.reconcile(session: participation, owner: journal.owner)
         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
     }
 
     func revealStudy() {
-        if participation != nil { studyHidden = false }
+        guard focusNeedsReveal, participation != nil else { return }
+        focusNeedsReveal = false
+        studyHidden = false
     }
 
     func startSolo(minutes: Int, goal: String, activity: FocusActivity, lockMyself: Bool, commitmentID: String? = nil) -> Bool {
@@ -267,9 +275,11 @@ final class AppModel {
                                   commitmentGroupID: commitments.first(where: { $0.id == commitmentID })?.groupID)
             try journal.update { try $0.begin(p) }
             now = date
+            focusNeedsReveal = true
             studyHidden = true
             lockProblem = nil
             reconcileLock()
+            reminders.reconcile(session: participation, owner: journal.owner)
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
             return true
         } catch { errorText = error.localizedDescription; return false }
@@ -280,7 +290,9 @@ final class AppModel {
         guard participation != nil else { return true }
         do {
             try journal.update { try $0.finish(outcome, note: note, at: .now) }
+            focusNeedsReveal = false
             blocking.clear()
+            reminders.reconcile(session: nil, owner: journal.owner)
             lockProblem = nil
             backend.watchTable(nil)
             watchers.removeAll()
@@ -406,12 +418,15 @@ final class AppModel {
         endLockEarly()
         do { try journal.update { $0.active?.finishedAt = .now } }
         catch { errorText = error.localizedDescription }
+        reminders.reconcile(session: participation, owner: journal.owner)
     }
 
     func signOut() {
+        focusNeedsReveal = false
         endLockEarly()
         // Keep this account's journal for its next sign-in; never expose it to the next account.
         do { try journal.load(owner: "guest") } catch { errorText = error.localizedDescription }
+        reminders.reconcile(session: nil, owner: journal.owner, force: true)
         snapshot = Snapshot()
         backend.signOut()
     }
@@ -421,6 +436,7 @@ final class AppModel {
         let ok = await attempt { [backend] in try await backend.deleteAccount(password: password) }
         if ok {
             blocking.clear()
+            reminders.reconcile(session: nil, owner: journal.owner, force: true)
             do { try journal.delete(owner: owner); try journal.load(owner: "guest") }
             catch { errorText = "Account deleted. Couldn't remove local history: \(error.localizedDescription)" }
         }
@@ -433,7 +449,14 @@ final class AppModel {
         authorization = blocking.authorization
         if revoked { endLockEarly() }
         reconcileLock()
+        reminders.reconcile(session: participation, owner: journal.owner, force: true)
         syncHistory()
+    }
+
+    func setReminderPreference(_ on: Bool) async {
+        await reminders.setEnabled(on, session: participation, owner: journal.owner)
+        // Authorization can finish after the session/account changed. Reconcile the current context.
+        reminders.reconcile(session: participation, owner: journal.owner, force: true)
     }
 
     func requestScreenTimeAccess() async { authorization = await blocking.requestAuthorization() }

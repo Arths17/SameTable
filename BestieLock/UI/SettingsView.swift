@@ -9,6 +9,15 @@ struct SettingsView: View {
     var body: some View {
         List {
             Section {
+                Toggle("Remind me when focus ends", isOn: Binding(get: { model.reminders.enabled }, set: { on in
+                    Task { await model.setReminderPreference(on) }
+                })).disabled(model.reminders.requesting)
+                if let message = model.reminders.message { Text(message).font(.footnote).foregroundStyle(Theme.inkSoft) }
+                Link("Notification settings", destination: URL(string: UIApplication.openSettingsURLString)!)
+            } header: { SectionLabel("A gentle reminder") } footer: {
+                Text("Off by default. One optional local reminder at the end of your session. Goals, table names and friends never appear on the Lock Screen. No streak reminders, marketing or server notifications.")
+            }
+            Section {
                 LabeledContent("Screen Time access", value: authText)
                 if model.authorization == .notDetermined || model.authorization == .denied {
                     Button("Allow Screen Time access") { Task { await model.requestScreenTimeAccess() } }

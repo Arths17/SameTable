@@ -32,3 +32,9 @@ Existing server data and Firebase versions untouched. Solo records stay local, g
 - Foundation tests passed permanent personal unlocks, history-clear retention, style/wardrobe round trips, legacy nook carry-forward, first-arrival furniture and respecting put-away pieces.
 - Debug Simulator and unsigned Release iPhoneOS builds passed. Controller checks cover shared awards and offline layout replay preserving newer progress. Focus presentation waits for setup-sheet dismissal; nested commitments close before the study cover is revealed. Timer expiry updates pending check-out without interrupting another modal.
 - Room-editor preview: `-focusPreview -previewCooperation -previewNook` uses isolated mock data, never Firebase. All Screen Time verification caveats remain unchanged.
+
+## Phase 4 session-end reminder milestone
+- `./tests/run-reminder-tests.sh` passed with an in-memory notification transport: default-off behavior, explicit opt-in, no duplicate schedule on snapshots, early completion, account replacement, late scheduling cleanup, denial/revocation, expired recovery, late permission approval and denial during context changes.
+- App controller diagnostics cover reminder scheduling/cancellation alongside the existing focus, offline shared accountability and permanent-room checks. Closing unrelated sheets does not reopen an existing focus cover.
+- Debug Simulator and unsigned Release iPhoneOS builds passed. The actual Apple notification API is compiled; physical notification delivery is **not** claimed verified. No new Firestore changes in this milestone; the 59-test rules result remains applicable.
+- Session reminders contain no goal, table name, friend or app token. Debug focus previews use a no-delivery transport and never request real notification permission.

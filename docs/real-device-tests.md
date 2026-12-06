@@ -13,3 +13,10 @@ Use a physical iPhone with correct signing for app and all three extensions. Rec
 - Check account switch/deletion while focused; previous account's goals/history never appear under the next account. Guest work stays separate.
 
 Apple references: [minimum 15 minutes](https://developer.apple.com/documentation/deviceactivity/deviceactivitycenter/monitoringerror/intervaltooshort), [callback delivery while device is used](https://developer.apple.com/documentation/deviceactivity/deviceactivitycenter), [monitoring](https://developer.apple.com/documentation/deviceactivity/deviceactivitycenter/startmonitoring(_:during:events:)). No claim of legal compliance or App Review acceptance.
+
+## Optional local session-end reminder (independent of Screen Time)
+- Default is off. Starting focus must not request notification permission. Turn the option on in Settings explicitly; test Allow, Don't Allow and later revocation in iPhone Settings.
+- With permission, start focus and background/terminate SameTable. Verify one generic reminder near the scheduled end; no private goal, table or friend appears on the Lock Screen.
+- Finish early, check out, turn reminders off, sign out or delete the account: pending reminder must be removed. Unlocking apps without finishing focus should retain the session reminder.
+- Relaunch before/after expiry; no duplicate or stale reminder. Change account/session while authorization or scheduling is pending; the earlier reminder must not reappear.
+- Verify system Focus modes, Scheduled Summary, sound preferences and time-zone/clock changes. OS delivery can be delayed/suppressed; never promise an exact alarm. This checklist is pending and does not block independent development.

@@ -11,14 +11,26 @@ enum FocusDiagnostics {
         let oldSelection = UserDefaults.standard.stringArray(forKey: "mock.apps.mine")
         UserDefaults.standard.set(["Instagram"], forKey: "mock.apps.mine")
         defer { UserDefaults.standard.set(oldSelection, forKey: "mock.apps.mine") }
+        let reminderSuite = "focus-reminder-checks-\(UUID().uuidString)"
+        let reminderDefaults = UserDefaults(suiteName: reminderSuite)!
+        defer { reminderDefaults.removePersistentDomain(forName: reminderSuite) }
+        let reminderDelivery = DiagnosticsReminderDelivery()
+        let reminders = FocusReminderService(delivery: reminderDelivery, defaults: reminderDefaults)
+        await reminders.setEnabled(true, session: nil, owner: "guest")
         let backend = MockBackend()
         let blocking = MockBlockingService()
-        let model = AppModel(backend: backend, blocking: blocking, journal: FocusJournal(directory: directory))
+        let model = AppModel(backend: backend, blocking: blocking, journal: FocusJournal(directory: directory), reminders: reminders)
         model.start()
         assert(model.startSolo(minutes: 25, goal: "Read", activity: .reading, lockMyself: true))
         assert(model.studyHidden, "Wait for setup dismissal before presenting the study cover")
         model.revealStudy()
         assert(!model.studyHidden)
+        model.studyHidden = true
+        model.revealStudy()
+        assert(model.studyHidden, "Closing an unrelated sheet must not reopen an existing study cover")
+        model.studyHidden = false
+        try! await Task.sleep(for: .milliseconds(20))
+        assert(reminderDelivery.scheduled.count == 1)
         let first = model.participation!.sessionId
         assert(blocking.appliedBlock?.blockId == first)
         assert(!model.startSolo(minutes: 45, goal: "Overlap", activity: .work, lockMyself: false))
@@ -28,6 +40,7 @@ enum FocusDiagnostics {
         assert(blocking.appliedBlock == nil)
         assert(model.participation!.releasedAt != nil)
         model.finishEarly()
+        assert(reminderDelivery.scheduled.isEmpty)
         assert(model.phase == .needsCheckOut)
         let restored = AppModel(backend: MockBackend(), blocking: MockBlockingService(), journal: FocusJournal(directory: directory))
         restored.refreshAuthorizationOnForeground()
@@ -142,8 +155,19 @@ enum FocusDiagnostics {
             assert(arranged.nook?.style.decorations == [.rug] && arranged.nook?.keptPromises == 2,
                    "Replaying an offline layout must not overwrite newer earned progress")
         } catch { fatalError("Shared accountability integration failed: \(error)") }
-        let result = "PASS: controller overlap, early release, recovery, idempotent finish, table start/check-out snapshots, host closure isolation, account partitioning, personal commitments, offline queue and persistent retry cap, shared creation/enrollment/solo linkage/asynchronous check-ins/replay, permanent shared awards and offline room arrangement\n"
+        model.signOut()
+        assert(reminderDelivery.scheduled.isEmpty)
+        let result = "PASS: controller overlap, early release, recovery, idempotent finish, table start/check-out snapshots, host closure isolation, account partitioning, personal commitments, offline queue and persistent retry cap, shared creation/enrollment/solo linkage/asynchronous check-ins/replay, permanent shared awards and offline room arrangement, opt-in reminder lifecycle and sheet handoff\n"
         try! result.write(to: URL.applicationSupportDirectory.appending(path: "focus-checks.txt"), atomically: true, encoding: .utf8)
     }
+}
+
+@MainActor
+private final class DiagnosticsReminderDelivery: ReminderDelivery {
+    var scheduled: [String: Date] = [:]
+    func permission() async -> ReminderPermission { .allowed }
+    func requestPermission() async throws -> Bool { true }
+    func schedule(identifier: String, at date: Date) async throws { scheduled[identifier] = date }
+    func cancel(identifier: String) { scheduled[identifier] = nil }
 }
 #endif

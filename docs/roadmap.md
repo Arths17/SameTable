@@ -20,14 +20,16 @@
 - New furniture arrives once; removed pieces stay on the shelf. Unlocks do not decay, and personal history removal preserves earned cosmetics. Offline layout replay cannot overwrite earned counters.
 - Gates: 59 emulator tests, Foundation progression/recovery tests and native builds. Physical-device blocking and live rules activation remain separate gates.
 
-## 4. Apple experience
-- Useful widgets, Live Activities, App Intents, optional reminders; real-device lifecycle tests. Accessibility, light/dark, haptics throughout.
+## 4. Apple experience — session reminder milestone implemented
+- Optional local session-end reminder, off by default; explicit permission, generic Lock Screen text, cancellation on completion/account changes and recovery after launch. No push server, marketing or repeated streak reminders.
+- Reminder lifecycle/race tests and native builds pass; physical delivery under notification settings/Focus modes remains a manual check.
+- Existing Dynamic Type, VoiceOver labels, Reduce Motion, light/dark and focus haptics are preserved; room editor checked in light/dark. Widgets, Live Activities and App Intents remain future focused enhancements, not prerequisites for core use.
 
 ## 5. Sustainable business
 - Investigate StoreKit 2, premium customization/schedules/reports and optional cosmetic purchases. Core focus, basic blocking, friends and all safety features remain free. Pricing ($2.99–$4.99/month candidate) and live products require approval.
 
 ## Current work
-Phase 2 and the core Phase 3 progression system are implemented. Continue with useful native experience improvements, starting with an opt-in, privacy-conscious session-end reminder. Physical-device Screen Time verification gates only the blocking feature's release. Firestore deployment gates live new-schema features, not local implementation or emulator testing.
+Phase 2 and the core Phase 3 progression system are implemented. The optional native session-end reminder is implemented too. Next focused work: broader accessibility/device flow verification and useful widget/Live Activity design. These are independent of Firestore activation and Screen Time approval. Physical-device Screen Time verification gates only the blocking feature's release. Firestore deployment gates live new-schema features, not local implementation or emulator testing.
 
 ## Verification record
 See docs/verification.md for commands, results and remaining manual checks. Routine commits and verified pushes to Arths17/SameTable are authorized. No rules deployment, paid services or publishing authorized. Preserve history and remote-locking; no force-pushes or branch deletions.

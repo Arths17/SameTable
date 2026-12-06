@@ -26,3 +26,6 @@ Shared promises use `groups/{g}/commitments/{id}` with `participants`, `periods`
 
 ## Persistent spaces
 Shared room state is `groups/{g}/nook/main`; immutable `roomAwards` prove unique kept-promise contributions. Styling is validated against earned progress and existing-member legacy streak proofs. Personal style/unlocks remain in the account-partitioned local journal. Latest accepted shared layout wins; counters never decrease. Preview the room editor with `-focusPreview -previewCooperation -previewNook`. These new rules remain undeployed.
+
+## Optional local reminder
+`./tests/run-reminder-tests.sh` tests the reminder coordinator without OS prompts. The Settings opt-in uses UserNotifications locally and needs no push entitlement, APNs setup, Firebase change or paid service. Debug `-focusPreview` uses a no-delivery transport. Physical delivery checks are in docs/real-device-tests.md.
