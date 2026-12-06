@@ -1,68 +1,52 @@
-# Offlimits design
+# SameTable design
 
-## The one idea: a padlock hasp on a hall pass
-Friends locking each other out is a physical, slightly mischievous act: someone snaps a latch shut on your thing. So the whole app is built around one object, **the latch**: a heavy horizontal bolt that slides across a slot. Open = bolt retracted, shown in ink on paper. Locked = bolt thrown, shown in signal orange. Everything else is quiet paper and ink, so the latch is the only loud thing.
+A study app for small private groups of friends. A late-night library with people you know. (Old Offlimits remote-locking design: branch `remote-locking`.)
 
-Not parental controls: no shields, no dashboards, no graphs of "screen time". Friends are people with names, not "devices".
+## Rules that don't bend
+- Private groups of people who already know each other. No strangers in v1.
+- **Nobody manages anyone else's device.** Apple's Family Controls terms bar managing another adult's device and allow individuals to manage their own for focus and productivity. The only Screen Time feature is an optional "lock myself" that starts, ends and lives on your own phone. Copy always says "you chose this".
+- Cheers and nudges are messages only. They never change anything on your phone.
+- Firebase Spark, $0, no Cloud Functions. `firestore.rules` is the security model.
 
-## Palette (5 colors + their dark variants)
-| Role | Light | Dark |
-|---|---|---|
-| Paper (background) | `#F3EEE4` | `#14120E` |
-| Ink (text, bolt open) | `#17140F` | `#F1EBDD` |
-| Latch orange (locked, primary action) | `#E8431A` | `#FF6A3D` |
-| Moss (free / accepted) | `#2E6B4E` | `#6FBF98` |
-| Slate (secondary text, rules) | `#6B6558` | `#A39C8B` |
-Contrast: Ink on Paper and white on Latch orange both exceed 4.5:1 in light mode (checked when the colors were picked; re-check with Accessibility Inspector). Latch orange as *text* on paper is only used at 20pt+ bold.
-No gradients. No glass. No shadows except one hard offset shadow on the bolt.
-
-## Type scale
-Use the system fonts so Dynamic Type works with `Font.TextStyle` everywhere.
-- **Display**: New York serif (`.design(.serif)`), `.largeTitle` bold. Only for the time left and the name of whoever blocked you.
-- **Title**: SF, `.title2` semibold.
-- **Body**: SF, `.body`.
-- **Label**: SF, `.footnote`, uppercase tracking, Slate. For small section labels only.
-- **Time**: SF monospaced digits, so counting down doesn't wobble.
-No custom font files. Sizes scale with Dynamic Type; layouts reflow to a vertical stack at accessibility sizes.
-
-## Layout rules
-- Lists, not card grids. Friends are rows separated by hairlines, left-aligned. Rows show the name, one status line ("locked by you, 22 min left") and a trailing latch glyph.
-- Left-aligned text. Centered text only on the full-screen block moment.
-- Standard iOS: `TabView` (Friends, Groups, History, Settings), `NavigationStack`, sheets for sending a block, system `Toggle`, `Picker`, confirmation dialogs for destructive things. Swipe actions on friend rows (mute, remove).
-- Icons: SF Symbols, one weight. No emoji as icons. No sparkles.
-- The latch is drawn with SwiftUI shapes (a rounded slot and a rounded bolt), no images.
-
-## Signature moment
-**Sending:** pick friend, pick time, then press and hold the bolt button for 0.6s (stops accidental sends). The bolt slides across the slot with a heavy ease, the phone does one firm haptic (`.rigid`), the friend's row flips to orange. Reduce Motion: no slide; the bolt state swaps with a fade and the haptic stays.
-**Receiving:** the blocked-app shield and the in-app "You're locked" screen show the sender's name in serif Display, the time left in monospaced digits, the optional message in quotes, and an "I really need this" emergency button in small text at the bottom. Entering the screen runs the same bolt animation once.
-
-## Voice (copy)
-Short, specific, text-message style. Examples:
-- "Maya locked Instagram. 22 min left."
-- "Send a lock" / "Lock it" / "Unlock"
-- "Maya hasn't said you can lock them." / "You decide that after."
-- "Ask Maya to unlock" / "Asked. Waiting on Maya."
-- "That's your 2 for today."
-Avoid: "unlock your potential", "stay focused", "journey", exclamation strings.
-
-## Accessibility
-- Dynamic Type through text styles; no fixed heights on text containers.
-- Every row is one VoiceOver element with a combined label ("Maya. You locked her. 22 minutes left."). Latch graphic is hidden from VoiceOver; state is spoken in text.
-- Countdown announces on minute changes, not every second (`accessibilityValue` updated per minute).
-- Dark mode via the palette table, using Asset-free `Color(light:dark:)` helper.
-- Reduce Motion respected for the bolt slide, screen transitions and any pulsing.
-- Minimum 44pt hit targets. Color is never the only signal (locked rows also say "locked").
-- Press-and-hold has an accessibility action "Send lock" so VoiceOver / Switch Control users don't have to hold.
+## What makes it different
+Other apps are strangers in silent rooms (Orbit study room), "leave the app and you fail" (BeWithly, StudySync), numbers and stats (Study Mate), or solo timers (Momo). SameTable is friends at a table, a goal you say out loud and whether you did it, and a weekly note from the group. No leaderboards.
 
 ## Screens
-1. Welcome / sign in
-2. Pick username
-3. Friends (list, requests on top, add-by-code)
-4. Friend detail (lock them if they said yes, let them lock you, mute/remove/report)
-5. Send a lock (sheet)
-6. "Let them lock me" (choose apps, say yes once)
-6b. Groups: members, and who in the group may lock me
-7. Locked screen (what you see when blocked)
-8. Unlock asks from people I locked ("Maya wants out")
-9. History
-10. Settings (my blockable apps, blocking on/off, report, delete account, contact)
+1. Sign in, username (reused)
+2. Tables: your groups (2 to 6 people), who is sitting down now
+3. A table: seats with name, goal, "here for 40 min", cheer and nudge
+4. Pull up a chair: table, length (15 min to 4 h), one-line goal, optional "lock myself"
+5. Studying: calm timer, your goal, who is here; ending early asks to confirm (30-second wait, optional why, only if you locked yourself)
+6. Check-out: "Did you finish it?" done / partly / not today, optional line (self-reported)
+7. Notes: cheers and nudges you got
+8. Weekly recap per table
+9. Friends, invites, Settings (reused)
+
+## Data model
+- Reused: `users`, `usernames`, `friendships`, `groups` (shown as tables, 2 to 6 members).
+- `sessions/{id}`: groupId, hostId, startedAt (server time), plannedMinutes, status.
+- `sessions/{id}/seats/{uid}`: goal (<=80), joinedAt, outcome (pending/done/partly/no), note (<=80), lockedMyself (self-reported). Only you write your seat.
+- `sessions/{id}/beats/{uid}`: lastBeat. Written every 3 minutes (never faster than 2). "Here" means a beat in the last 7 minutes. Read only while a table screen is open.
+- `groups/{g}/notes/{id}`: fromId, toId, kind cheer|nudge, text (preset or <=80). One nudge per person per 10 minutes, enforced by doc id and rules.
+- `streaks/{group}_{uid}`: days, lastDay, weekMinutes. You write your own; rules check it against your own seats.
+- Weekly recap is computed on the phone from that week's sessions. No server jobs.
+- Removed: permissions, groupPermissions, activeBlocks, unblockRequests, blocks, relay, push extension, consent screens.
+- No push. A friend with the app closed sees a nudge when they open it.
+
+## Look: late-night library
+- Cream paper `#F1E7D0`, deep green `#1E3A2B` (table, primary buttons), amber `#D9902F` (lamp, "here now"), brown ink `#2B2118`. "Lights low" dark mode keeps green and amber on dark brown `#17110C`.
+- Paper grain drawn in code, a soft amber lamp glow behind the table. No purple or blue gradients, no glass cards, no sparkles, no emoji icons. SF Symbols only.
+- Type: New York serif for headings, SF for body, monospaced digits for time, **Caveat** (SIL OFL, bundled with its licence file) for handwritten accents only: goals, cheers, recap notes. Everything else scales with Dynamic Type.
+- Signature moment: pulling up a chair. Your seat slides in, your lamp turns amber, one soft haptic. Reduce Motion: fade.
+- Voice: warm, specific, a little funny. "Maya pulled up a chair." "Nobody's here yet. Be the first." Never preachy.
+- Accessibility: one VoiceOver element per seat ("Maya, studying, 40 minutes, goal: finish chapter 3"), 44pt targets, colour never the only signal, Reduce Motion respected.
+
+## Phase 2 idea only (not built): study with strangers
+Not in v1. If ever built, it needs all of this first:
+- **Opt-in, 18+.** Off by default, a separate switch, age confirmed at opt-in. A self-declared age is not verified, so treat it as a limit on the audience, not proof.
+- **Nicknames only.** No real names, photos, contacts or links to friends.
+- **Preset cheers only.** No free text, no direct messages, no images. This also keeps clear of Apple's ban on random or anonymous chat.
+- **Report and block** on every seat and after every session. Blocked people never match you again.
+- **App Review guideline 1.2** (user-generated content): a way to report, timely action on reports, a way to block abusive users, and published contact details. The wording changes between versions, so reread the live guidelines before building.
+- **A human has to act on reports.** On Spark there is no server to moderate automatically. If nobody can review reports quickly, we don't ship this.
+- Rate limits and matching rules would have to live in Firestore rules, and are weaker than a server.
