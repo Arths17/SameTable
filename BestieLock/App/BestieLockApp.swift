@@ -60,6 +60,9 @@ struct BestieLockApp: App {
     }
 
     private static func makeBlocking() -> BlockingService {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-focusPreview") { return MockBlockingService() }
+        #endif
         // The Simulator can't do Screen Time, so it always uses the pretend service. Real devices use the real one.
         #if canImport(FamilyControls) && canImport(ManagedSettings) && canImport(DeviceActivity) && !targetEnvironment(simulator)
         if AppConfig.useRealBlocking { return ScreenTimeBlockingService() }

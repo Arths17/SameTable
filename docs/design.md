@@ -16,5 +16,8 @@ Cream paper, amber lamp light, deep green and brown ink. Original paper-and-ink 
 ## Boundaries
 Private friends and small invited groups only. No discovery feeds, strangers, punitive rankings, shame, ads or manipulative engagement. No remote device control or push relay. Spark only; local personal features add no Firestore usage. Keep current accounts, tables, rules and identifiers. No live commerce until approval; evaluate StoreKit 2 later.
 
+## Commitments
+Personal one-off, daily and weekly commitments link to session goals; only finished outcomes count. Recurrence uses local calendar days and Monday-based weeks, including DST. New periods do not remove history or decorations. Commitments can be shelved and restored. The personal weekly recap includes all honest outcomes.
+
 ## Next
-Personal daily/weekly recurring commitments, then securely shared asynchronous commitments and meaningful recaps. Widgets/Live Activities only when they shorten the path to real work. Full acceptance criteria and verification status: docs/roadmap.md. Launch questions: docs/compliance.md.
+Securely shared asynchronous commitments and cooperative recaps. Widgets/Live Activities only when they shorten the path to real work. Full acceptance criteria and verification status: docs/roadmap.md. Launch questions: docs/compliance.md.

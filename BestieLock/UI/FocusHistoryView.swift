@@ -8,6 +8,12 @@ struct FocusHistoryView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
+                    let week = FocusWeekSummary.make(history: model.history, at: model.now)
+                    SectionLabel("Your week, little by little")
+                    Text("\(week.finished) goals finished · \(week.partly) partway there").font(Theme.headline).foregroundStyle(Theme.ink)
+                    Text("You made room for \(TimeLabel.minutes(week.minutes)) across \(week.sessions) sessions this week. Every honest check-out counts as showing up.")
+                        .font(.subheadline).foregroundStyle(Theme.inkSoft)
+                    PencilLine(seed: "personalweek").stroke(Theme.rule, lineWidth: 1).frame(height: 5)
                     Text("Real work, little by little.").font(Theme.hand(30, relativeTo: .title)).foregroundStyle(Theme.ink)
                     Text("\(model.journal.state.completedGoals) goals finished · \(model.history.reduce(0) { $0 + $1.minutes }) minutes focused")
                         .font(Theme.headline).foregroundStyle(Theme.ink)
@@ -23,7 +29,10 @@ struct FocusHistoryView: View {
                             Text(record.completedAt, format: .dateTime.month().day().hour().minute()).font(.caption).foregroundStyle(Theme.inkSoft)
                             Text(record.session.isSolo ? (record.session.activity?.rawValue ?? "Solo focus") : record.session.tableName).font(.caption).foregroundStyle(Theme.inkSoft)
                             if !record.note.isEmpty { Text(record.note).font(.subheadline).foregroundStyle(Theme.inkSoft) }
-                            if record.pendingUpload { Text("Saved here · waiting to share with your table").font(.caption).foregroundStyle(Theme.inkSoft) }
+                            if record.pendingUpload {
+                                Text((record.uploadAttempts ?? 0) >= 3 ? "Saved here · sharing paused. Retry from Home when connected." : "Saved here · waiting to share with your table")
+                                    .font(.caption).foregroundStyle(Theme.inkSoft)
+                            }
                             PencilLine(seed: record.id).stroke(Theme.rule, lineWidth: 1).frame(height: 5)
                         }.accessibilityElement(children: .combine)
                     }

@@ -38,6 +38,23 @@ struct SignInView: View {
                 Text("Pull up a chair with people you know, say what you'll finish, and tell each other how it went.")
                     .font(Theme.body).foregroundStyle(Theme.inkSoft).padding(.bottom, Theme.Space.s)
 
+                if !model.guestAccess {
+                    TextField("Year you were born", text: $birthYear).keyboardType(.numberPad).paperField("guestyear")
+                    Button("Focus without an account") {
+                        switch AgeGate.check(birthYear) {
+                        case .invalid: model.errorText = "Enter the year you were born first."
+                        case .tooYoung:
+                            AgeGate.blockedThisRun = true; blocked = true
+                            name = ""; email = ""; password = ""; birthYear = ""
+                        case .ok:
+                            UserDefaults.standard.set(true, forKey: "focus.guestAccess")
+                            model.guestAccess = true
+                        }
+                    }
+                    .buttonStyle(OutlineButtonStyle())
+                    Text("Your personal focus stays on this phone. You can add friends later.").font(.footnote).foregroundStyle(Theme.inkSoft)
+                }
+
                 Picker("", selection: $creating) {
                     Text("New here").tag(true)
                     Text("I have an account").tag(false)
@@ -46,7 +63,9 @@ struct SignInView: View {
 
                 if creating {
                     TextField("First name", text: $name).textContentType(.givenName).paperField("name")
-                    TextField("Year you were born", text: $birthYear).keyboardType(.numberPad).paperField("year")
+                    if model.guestAccess {
+                        TextField("Year you were born", text: $birthYear).keyboardType(.numberPad).paperField("year")
+                    }
                 }
                 TextField("Email", text: $email)
                     .textContentType(.emailAddress).keyboardType(.emailAddress)
@@ -86,24 +105,6 @@ struct SignInView: View {
                         }
                     }
                     .buttonStyle(QuietButtonStyle()).font(.footnote).disabled(email.isEmpty)
-                }
-                if !model.guestAccess {
-                    if !creating {
-                        TextField("Year you were born", text: $birthYear).keyboardType(.numberPad).paperField("guestyear")
-                    }
-                    Button("Focus without an account") {
-                        switch AgeGate.check(birthYear) {
-                        case .invalid: model.errorText = "Enter the year you were born first."
-                        case .tooYoung:
-                            AgeGate.blockedThisRun = true; blocked = true
-                            name = ""; email = ""; password = ""; birthYear = ""
-                        case .ok:
-                            UserDefaults.standard.set(true, forKey: "focus.guestAccess")
-                            model.guestAccess = true
-                        }
-                    }
-                    .buttonStyle(OutlineButtonStyle())
-                    Text("Your personal focus stays on this phone. You can add friends later.").font(.footnote).foregroundStyle(Theme.inkSoft)
                 }
                 Text("For small private groups of people who already know each other.")
                     .font(.footnote).foregroundStyle(Theme.inkSoft).padding(.top, Theme.Space.l)

@@ -151,10 +151,11 @@ struct GoalCard: View {
         }
         .padding(Theme.Space.l)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.card, in: HandCut(seed: seed))
+        .background {
+            HandCut(seed: seed).fill(Theme.card).shadow(color: .black.opacity(0.10), radius: 0, x: 2, y: 3)
+        }
         .overlay(HandCut(seed: seed).stroke(Theme.rule, lineWidth: 1))
         .overlay(HandCut(seed: seed).stroke(Theme.ink.opacity(0.14), lineWidth: 1).offset(x: 1.6, y: 1.8))   // a slightly misregistered second ink line
-        .shadow(color: .black.opacity(0.10), radius: 0, x: 2, y: 3)
         .rotationEffect(.degrees(seed.wobble * 1.4))
         .accessibilityElement(children: .combine)
     }

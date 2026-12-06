@@ -6,6 +6,7 @@ struct TablesView: View {
     @State private var showNew = false
     @State private var showSolo = false
     @State private var showHistory = false
+    @State private var showCommitments = false
 
     private func line(_ t: StudyTable) -> String {
         guard let live = t.live, live.isOpen(at: model.now) else { return "Nobody's here yet. Be the first." }
@@ -29,6 +30,7 @@ struct TablesView: View {
                 }
 
                 personalFocus
+                commitmentShelf
                 SectionLabel("With friends")
                 ForEach(model.tableInvites) { t in
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
@@ -85,6 +87,26 @@ struct TablesView: View {
         .sheet(isPresented: $showNew) { NewTableSheet() }
         .sheet(isPresented: $showSolo) { PullUpChairView(table: nil) }
         .sheet(isPresented: $showHistory) { FocusHistoryView() }
+        .sheet(isPresented: $showCommitments) { CommitmentsView() }
+    }
+
+    private var commitmentShelf: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+            SectionLabel("Little promises to yourself")
+            ForEach(model.commitments.prefix(3)) { commitment in
+                let progress = commitment.progress(in: model.history, at: model.now)
+                HStack(alignment: .top) {
+                    Image(systemName: progress >= commitment.target ? "checkmark.circle" : "bookmark")
+                    VStack(alignment: .leading, spacing: Theme.Space.xs) {
+                        Text(commitment.title).font(Theme.headline)
+                        Text("\(progress)/\(commitment.target) goals \(commitment.periodLabel)").font(.footnote).foregroundStyle(Theme.inkSoft)
+                    }
+                }.foregroundStyle(Theme.ink).accessibilityElement(children: .combine)
+            }
+            Button(model.commitments.isEmpty ? "Make a commitment" : "Your commitments") { showCommitments = true }
+                .buttonStyle(QuietButtonStyle())
+            PencilLine(seed: "commitments").stroke(Theme.rule, lineWidth: 1).frame(height: 5)
+        }
     }
 
     private var personalFocus: some View {
@@ -106,7 +128,7 @@ struct TablesView: View {
             Button("Your focus history (\(model.history.count))") { showHistory = true }.buttonStyle(QuietButtonStyle())
             if model.history.contains(where: \.pendingUpload) {
                 Text("Saved on this phone. Some table answers are waiting to sync.").font(.footnote).foregroundStyle(Theme.inkSoft)
-                Button("Retry sharing answers") { model.syncHistory() }.buttonStyle(QuietButtonStyle())
+                Button("Retry sharing answers") { model.syncHistory(manual: true) }.buttonStyle(QuietButtonStyle())
             }
             PencilLine(seed: "homefocus").stroke(Theme.rule, lineWidth: 1.4).frame(height: 5)
         }

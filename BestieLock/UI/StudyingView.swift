@@ -78,7 +78,7 @@ struct StudyingView: View {
                     else { model.finishEarly(); checkingOut = true }
                 }
                     .buttonStyle(OutlineButtonStyle()).padding(.top, Theme.Space.m)
-                if table?.live?.hostId == model.me?.id {
+                if !p.isSolo, let hostId = table?.live?.hostId, hostId == model.me?.id {
                     Button("Close the table for everyone…") { confirmClose = true }
                         .font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink).underline().frame(maxWidth: .infinity, minHeight: Theme.minTap)
                         .confirmationDialog("Close this session for everyone?", isPresented: $confirmClose, titleVisibility: .visible) {

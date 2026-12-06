@@ -48,6 +48,7 @@ final class ScreenTimeBlockingService: BlockingService {
     }
 
     func apply(_ block: AppliedBlock) throws {
+        guard SharedStore.isAvailable else { throw BlockingError.sharedStorageUnavailable }
         guard authorization == .approved else { throw BlockingError.notAuthorized }
         guard ShieldController.raise(block) else { throw BlockingError.nothingSelected }
         do { try ShieldController.scheduleEnd(for: block) }

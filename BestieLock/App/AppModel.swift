@@ -13,6 +13,17 @@ final class AppModel {
     let journal: FocusJournal
     var participation: Participation? { journal.state.active }
     var history: [FocusRecord] { journal.state.history }
+    var commitments: [FocusCommitment] { (journal.state.commitments ?? []).filter { !$0.archived } }
+
+    func archiveCommitment(_ id: String, archived: Bool) {
+        do {
+            try journal.update { state in
+                guard let index = state.commitments?.firstIndex(where: { $0.id == id }) else { return }
+                if !archived && (state.commitments ?? []).filter({ !$0.archived }).count >= 20 { throw FocusStateError.invalidCommitment }
+                state.commitments?[index].archived = archived
+            }
+        } catch { errorText = error.localizedDescription }
+    }
     var guestAccess = UserDefaults.standard.bool(forKey: "focus.guestAccess")
     private var syncing = false
     private var lastSync = Date.distantPast
@@ -26,6 +37,7 @@ final class AppModel {
     private var watchers: [String: String] = [:]
     private var lastBeatSent = Date.distantPast
     private var ticker: Task<Void, Never>?
+    private var started = false
 
     init(backend: BackendService, blocking: BlockingService, journal: FocusJournal = FocusJournal()) {
         self.journal = journal
@@ -37,10 +49,19 @@ final class AppModel {
     }
 
     func start() {
+        guard !started else { return }
+        started = true
         backend.start { [weak self] snap in
             guard let self else { return }
-            let owner = snap.me?.id ?? "guest"
+            let owner = snap.me?.id ?? (snap.signedIn ? self.journal.owner : "guest")
             if owner != self.journal.owner {
+                if let previous = self.participation, previous.lockedMyself, previous.releasedAt == nil {
+                    // Switching identities releases the previous choice permanently, rather than relocking on return.
+                    if self.blocking.appliedBlock?.blockId == previous.sessionId { self.blocking.release(sessionId: previous.sessionId) }
+                    self.releasedSessions.insert(previous.sessionId)
+                    do { try self.journal.update { $0.active?.releasedAt = .now } }
+                    catch { self.errorText = "Couldn't save the previous session's unlock." }
+                }
                 self.watchers.removeAll()
                 self.backend.watchTable(nil)
                 do { try self.journal.load(owner: owner) }
@@ -188,19 +209,19 @@ final class AppModel {
 
     // MARK: Pull up a chair
 
-    func startSession(table t: StudyTable, minutes: Int, goal: String, lockMyself: Bool) async -> Bool {
+    func startSession(table t: StudyTable, minutes: Int, goal: String, lockMyself: Bool, commitmentID: String? = nil) async -> Bool {
         guard participation == nil, !startingSession else { errorText = FocusStateError.alreadyFocusing.localizedDescription; return false }
         startingSession = true
         defer { startingSession = false }
         let lock = lockMyself && blocking.selectionCount(for: .mine) > 0
         let ok = await attempt { [self] in
             let sid = try await backend.startSession(tableId: t.id, minutes: minutes, goal: goal, lockedMyself: lock)
-            try begin(t, sid, goal: goal, minutes: minutes, startedAt: .now, lock: lock)
+            try begin(t, sid, goal: goal, minutes: minutes, startedAt: .now, lock: lock, commitmentID: commitmentID)
         }
         return ok
     }
 
-    func sitDown(table t: StudyTable, goal: String, lockMyself: Bool) async -> Bool {
+    func sitDown(table t: StudyTable, goal: String, lockMyself: Bool, commitmentID: String? = nil) async -> Bool {
         guard participation == nil, !startingSession else { errorText = FocusStateError.alreadyFocusing.localizedDescription; return false }
         guard let live = t.live else { return false }
         startingSession = true
@@ -208,14 +229,14 @@ final class AppModel {
         let lock = lockMyself && blocking.selectionCount(for: .mine) > 0
         return await attempt { [self] in
             let sid = try await backend.sitDown(tableId: t.id, goal: goal, lockedMyself: lock)
-            try begin(t, sid, goal: goal, minutes: live.plannedMinutes, startedAt: live.startedAt, lock: lock)
+            try begin(t, sid, goal: goal, minutes: live.plannedMinutes, startedAt: live.startedAt, lock: lock, commitmentID: commitmentID)
         }
     }
 
-    private func begin(_ t: StudyTable, _ sid: String, goal: String, minutes: Int, startedAt: Date, lock: Bool) throws {
+    private func begin(_ t: StudyTable, _ sid: String, goal: String, minutes: Int, startedAt: Date, lock: Bool, commitmentID: String?) throws {
         let session = Participation(tableId: t.id, tableName: t.name, sessionId: sid,
                                       goal: goal.trimmingCharacters(in: .whitespacesAndNewlines), joinedAt: .now,
-                                      startedAt: startedAt, plannedMinutes: minutes, lockedMyself: lock)
+                                      startedAt: startedAt, plannedMinutes: minutes, lockedMyself: lock, commitmentID: commitmentID)
         try journal.update { try $0.begin(session) }
         lastBeatSent = .now
         studyHidden = false
@@ -224,13 +245,13 @@ final class AppModel {
         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
     }
 
-    func startSolo(minutes: Int, goal: String, activity: FocusActivity, lockMyself: Bool) -> Bool {
+    func startSolo(minutes: Int, goal: String, activity: FocusActivity, lockMyself: Bool, commitmentID: String? = nil) -> Bool {
         guard !startingSession else { return false }
         do {
             let date = Date.now
             let p = Participation(tableId: "", tableName: "Your nook", sessionId: UUID().uuidString,
                                   goal: goal.trimmingCharacters(in: .whitespacesAndNewlines), joinedAt: date,
-                                  startedAt: date, plannedMinutes: minutes, lockedMyself: lockMyself, activity: activity)
+                                  startedAt: date, plannedMinutes: minutes, lockedMyself: lockMyself, activity: activity, commitmentID: commitmentID)
             try journal.update { try $0.begin(p) }
             now = date
             studyHidden = false
@@ -255,9 +276,16 @@ final class AppModel {
         } catch { errorText = "Couldn't save your session: \(error.localizedDescription)"; return false }
     }
 
-    func syncHistory() {
+    func syncHistory(manual: Bool = false) {
         guard signedIn, !syncing else { return }
-        let pending = history.filter(\.pendingUpload).prefix(5)
+        if manual {
+            do {
+                try journal.update { state in
+                    for i in state.history.indices where state.history[i].pendingUpload { state.history[i].uploadAttempts = 0 }
+                }
+            } catch { errorText = error.localizedDescription; return }
+        }
+        let pending = history.filter { $0.pendingUpload && ($0.uploadAttempts ?? 0) < 3 }.prefix(5)
         guard !pending.isEmpty else { return }
         syncing = true
         lastSync = .now
@@ -268,13 +296,19 @@ final class AppModel {
             for record in pending {
                 guard self.journal.owner == owner else { return }
                 do {
+                    try self.journal.update { state in
+                        if let i = state.history.firstIndex(where: { $0.id == record.id }) {
+                            state.history[i].uploadAttempts = (state.history[i].uploadAttempts ?? 0) + 1
+                        }
+                    }
                     try await self.backend.checkOut(tableId: record.session.tableId, sessionId: record.id,
                                                     outcome: record.outcome, note: record.note, studiedMinutes: record.minutes)
                     guard self.journal.owner == owner else { return }
                     try self.journal.update { state in
                         if let i = state.history.firstIndex(where: { $0.id == record.id }) { state.history[i].pendingUpload = false }
                     }
-                } catch { return } // Keep the answer. Retry on foreground or at most once a minute.
+                } catch { continue } // Keep the answer; never let one rejected answer hold up the rest.
+                // At most three automatic attempts per answer, persisted across launches.
             }
         }
     }

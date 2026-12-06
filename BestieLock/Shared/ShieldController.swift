@@ -12,6 +12,9 @@ nonisolated extension ManagedSettingsStore.Name {
 
 /// Stuff kept in the App Group: the apps the user allowed (tokens never leave this phone) and the block that's up.
 nonisolated enum SharedStore {
+    static var isAvailable: Bool {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedConfig.appGroup) != nil
+    }
     private static var defaults: UserDefaults { UserDefaults(suiteName: SharedConfig.appGroup) ?? .standard }
 
     static func selection(for scope: SelectionScope) -> FamilyActivitySelection? {

@@ -74,6 +74,50 @@ struct FocusStateTests {
         // Passage of time doesn't remove earned progress.
         assert(restored.completedGoals == 31)
         assert(AgeGate.check("2020", now: start) == .tooYoung)
+        var promises = FocusState()
+        let utc = TimeZone(secondsFromGMT: 0)!
+        let monday = ISO8601DateFormatter().date(from: "2026-12-07T12:00:00Z")!
+        try promises.addCommitment(title: "Read a chapter", activity: .reading, cadence: .daily, target: 1, at: monday)
+        let daily = promises.commitments![0]
+        var linked = session(id: "linked")
+        linked.startedAt = monday; linked.joinedAt = monday; linked.commitmentID = daily.id
+        try promises.begin(linked)
+        try promises.finish(.partly, note: "", at: monday.addingTimeInterval(1500))
+        assert(daily.progress(in: promises.history, at: monday, timeZone: utc) == 0)
+        linked.sessionId = "finished-promise"
+        try promises.begin(linked)
+        try promises.finish(.done, note: "", at: monday.addingTimeInterval(1500))
+        assert(daily.progress(in: promises.history, at: monday, timeZone: utc) == 1)
+        assert(daily.progress(in: promises.history, at: monday.addingTimeInterval(86400), timeZone: utc) == 0)
+        assert(promises.history.count == 2, "A new period doesn't erase earlier progress")
+        var weekly = daily; weekly.cadence = .weekly
+        assert(weekly.progress(in: promises.history, at: monday.addingTimeInterval(6 * 86400), timeZone: utc) == 1)
+        assert(weekly.progress(in: promises.history, at: monday.addingTimeInterval(7 * 86400), timeZone: utc) == 0)
+        var once = daily; once.cadence = .once
+        assert(once.progress(in: promises.history, at: monday.addingTimeInterval(30 * 86400), timeZone: utc) == 1)
+        let summary = FocusWeekSummary.make(history: promises.history, at: monday, timeZone: utc)
+        assert(summary.sessions == 2 && summary.finished == 1 && summary.partly == 1 && summary.minutes == 50)
+        assert(FocusWeekSummary.make(history: promises.history, at: monday.addingTimeInterval(7 * 86400), timeZone: utc).sessions == 0)
+        promises.commitments?[0].archived = true
+        linked.sessionId = "archived"
+        do { try promises.begin(linked); fatalError("Cannot start from an archived commitment") }
+        catch FocusStateError.invalidCommitment { }
+        assert(promises.history.count == 2)
+        let encodedPromises = try JSONEncoder().encode(promises)
+        let decodedPromises = try JSONDecoder().decode(FocusState.self, from: encodedPromises)
+        assert(decodedPromises == promises)
+        // A 23-hour local DST day uses calendar boundaries, never a fixed 86400-second window.
+        let zone = TimeZone(identifier: "America/Chicago")!
+        let dstStart = ISO8601DateFormatter().date(from: "2026-03-08T06:00:00Z")!
+        var dstPromise = daily; dstPromise.createdAt = dstStart
+        var dstRecord = promises.history[0]
+        dstRecord.outcome = .done
+        dstRecord.session.startedAt = dstStart; dstRecord.session.joinedAt = dstStart
+        dstRecord.session.plannedMinutes = 240
+        dstRecord.completedAt = dstStart.addingTimeInterval(60)
+        assert(dstPromise.progress(in: [dstRecord], at: dstStart.addingTimeInterval(22 * 3600), timeZone: zone) == 1)
+        assert(dstPromise.progress(in: [dstRecord], at: dstStart.addingTimeInterval(23 * 3600), timeZone: zone) == 0)
+        print("PASS: personal commitments, outcome linkage, daily/weekly recurrence, DST, archive retention, local recap")
         print("PASS: overlap, expiry, recovery, release, elapsed time, offline history/outbox, persistence failures, migration, progression, age screening")
     }
 }

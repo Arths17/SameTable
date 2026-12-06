@@ -13,6 +13,9 @@ final class MockBackend: BackendService {
         "juno": .init(id: "u-juno", username: "juno", displayName: "Juno"),
     ]
     private var lastSend: [String: Date] = [:]
+    #if DEBUG
+    var simulateOfflineCheckOut = false
+    #endif
 
     var signedIn: Bool { isSignedIn }
 
@@ -127,6 +130,9 @@ final class MockBackend: BackendService {
         live.seats[k].lastBeat = .now; s.tables[i].live = live; push()
     }
     func checkOut(tableId: String, sessionId: String, outcome: Outcome, note: String, studiedMinutes: Int) async throws {
+        #if DEBUG
+        if simulateOfflineCheckOut { throw BackendError.message("Preview: offline") }
+        #endif
         let i = try index(tableId)
         guard var live = s.tables[i].live, let k = live.seats.firstIndex(where: { $0.id == s.me?.id }) else { return }
         guard live.seats[k].outcome == .pending else { throw BackendError.message("You already answered.") }

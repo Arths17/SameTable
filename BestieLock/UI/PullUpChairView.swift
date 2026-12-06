@@ -11,6 +11,14 @@ struct PullUpChairView: View {
     @State private var lockMyself = false
     @State private var busy = false
     @State private var showPicker = false
+    @State private var commitmentID: String?
+
+    init(table: StudyTable?, commitment: FocusCommitment? = nil) {
+        self.table = table
+        _goal = State(initialValue: commitment?.title ?? "")
+        _activity = State(initialValue: commitment?.activity ?? .study)
+        _commitmentID = State(initialValue: commitment?.id)
+    }
 
     private var joining: Bool { table?.live?.isOpen(at: model.now) == true }
     private var appCount: Int { model.blocking.selectionCount(for: .mine) }
@@ -48,6 +56,15 @@ struct PullUpChairView: View {
                         Text("Open until \(TimeText.time(live.endsAt)). \(TimeText.words(live.endsAt.timeIntervalSince(model.now))) left.").foregroundStyle(Theme.inkSoft)
                     }
 
+                    if !model.commitments.isEmpty {
+                        Picker("Toward a commitment", selection: $commitmentID) {
+                            Text("Just this session").tag(String?.none)
+                            ForEach(model.commitments) { Text($0.title).tag(Optional($0.id)) }
+                        }
+                        .onChange(of: commitmentID) { _, id in
+                            if let c = model.commitments.first(where: { $0.id == id }) { goal = c.title; activity = c.activity }
+                        }
+                    }
                     SectionLabel("What will you finish?")
                     TextField("e.g. chapter 3 problem set", text: $goal, axis: .vertical)
                         .font(Theme.hand(30, relativeTo: .title)).lineLimit(1...2).paperField("goal")
@@ -84,10 +101,10 @@ struct PullUpChairView: View {
                         Task {
                             let ok: Bool
                             if let table {
-                                ok = joining ? await model.sitDown(table: table, goal: goal, lockMyself: lockMyself)
-                                             : await model.startSession(table: table, minutes: minutes, goal: goal, lockMyself: lockMyself)
+                                ok = joining ? await model.sitDown(table: table, goal: goal, lockMyself: lockMyself, commitmentID: commitmentID)
+                                             : await model.startSession(table: table, minutes: minutes, goal: goal, lockMyself: lockMyself, commitmentID: commitmentID)
                             } else {
-                                ok = model.startSolo(minutes: minutes, goal: goal, activity: activity, lockMyself: lockMyself)
+                                ok = model.startSolo(minutes: minutes, goal: goal, activity: activity, lockMyself: lockMyself, commitmentID: commitmentID)
                             }
                             busy = false
                             if ok { dismiss() }

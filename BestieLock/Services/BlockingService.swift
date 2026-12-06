@@ -35,10 +35,12 @@ protocol BlockingService: AnyObject {
 enum BlockingError: LocalizedError {
     case notAuthorized
     case nothingSelected
+    case sharedStorageUnavailable
     var errorDescription: String? {
         switch self {
         case .notAuthorized: return "Screen Time access is off."
         case .nothingSelected: return "No apps chosen for this."
+        case .sharedStorageUnavailable: return "The shared Screen Time storage isn't available. Check this build's App Group signing."
         }
     }
 }
