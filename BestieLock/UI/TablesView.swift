@@ -64,7 +64,17 @@ struct TablesView: View {
                 }
             }
             .padding(Theme.Space.xl)
+            if !model.tables.isEmpty {
+                VStack(spacing: Theme.Space.s) {
+                    NibView(mood: .idle, cover: NibPalette.index(for: model.me?.id ?? ""), size: 70)
+                    Text("Pull up another chair").font(Theme.hand(30, relativeTo: .title)).foregroundStyle(Theme.ink)
+                    Text("Room for another crowd? Set up a second table.").font(.footnote).foregroundStyle(Theme.inkSoft)
+                    Button("Set up another table") { showNew = true }.buttonStyle(OutlineButtonStyle()).frame(maxWidth: 260)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, Theme.Space.xl)
+            }
         }
+        .contentMargins(.bottom, 96, for: .scrollContent)
         .background(PaperBackground(lamp: model.tables.contains { model.isOpen($0) } ? 0.7 : 0.25))
         .navigationDestination(for: String.self) { TableView(tableId: $0) }
         .toolbar(.hidden, for: .navigationBar)

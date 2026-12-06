@@ -83,6 +83,7 @@ struct FriendsView: View {
             .padding(Theme.Space.xl)
         }
         .scrollDismissesKeyboard(.interactively)
+        .contentMargins(.bottom, 96, for: .scrollContent)
         .background(PaperBackground(lamp: 0.25))
         .toolbar(.hidden, for: .navigationBar)
         .confirmationDialog("Report \(reporting?.profile.displayName ?? "")?", isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }), titleVisibility: .visible) {

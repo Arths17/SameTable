@@ -223,6 +223,19 @@ struct AmberButtonStyle: ButtonStyle {
             .opacity(enabled ? 1 : 0.45)
     }
 }
+/// A real button that isn't the main action: cream with an ink outline.
+struct OutlineButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Theme.ink)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .background(Theme.card, in: HandCut(seed: "outline"))
+            .overlay(HandCut(seed: "outline").stroke(Theme.ink.opacity(0.55), lineWidth: 1.6))
+            .offset(y: configuration.isPressed ? 1 : 0)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
 struct QuietButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

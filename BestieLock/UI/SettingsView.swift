@@ -30,6 +30,7 @@ struct SettingsView: View {
             } header: { SectionLabel("Account") }
         }
         .listRowBackgroundTheme()
+        .contentMargins(.bottom, 96, for: .scrollContent)
         .onPaper()
         .navigationTitle("Settings")
         .sheet(isPresented: $showPicker) { StudyAppsPicker() }

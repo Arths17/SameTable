@@ -44,6 +44,7 @@ struct RecapView: View {
             }
             .padding(Theme.Space.xl)
         }
+        .contentMargins(.bottom, 96, for: .scrollContent)
         .background(PaperBackground(lamp: 0.4))
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }

@@ -206,7 +206,7 @@ struct GoalBubble: View {
     var seed: String
     var body: some View {
         Text(text).font(Theme.hand(18, relativeTo: .footnote)).foregroundStyle(Color(UIColor(hex: 0x2B2118)))
-            .multilineTextAlignment(.center).lineLimit(3).minimumScaleFactor(0.75)
+            .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
             .padding(.horizontal, 9).padding(.top, 5).padding(.bottom, 14)
             .background(paperCream, in: BubbleShape())
             .overlay(BubbleShape().stroke(Theme.line, lineWidth: 1.6))

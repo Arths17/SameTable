@@ -8,6 +8,7 @@ struct StudyingView: View {
     @State private var seated = false
     @State private var showEndEarly = false
     @State private var checkingOut = false
+    @State private var confirmClose = false
     @State private var why = ""
 
     var body: some View {
@@ -61,9 +62,13 @@ struct StudyingView: View {
                 }
 
                 Button("I'm done early") { if p.lockedMyself { showEndEarly = true } else { checkingOut = true } }
-                    .buttonStyle(QuietButtonStyle()).padding(.top, Theme.Space.m)
+                    .buttonStyle(OutlineButtonStyle()).padding(.top, Theme.Space.m)
                 if table?.live?.hostId == model.me?.id {
-                    Button("Close the table for everyone", role: .destructive) { model.closeTable(p.tableId) }.buttonStyle(QuietButtonStyle()).font(.footnote)
+                    Button("Close the table for everyone…") { confirmClose = true }
+                        .font(.footnote).foregroundStyle(Theme.inkSoft).frame(maxWidth: .infinity, minHeight: Theme.minTap)
+                        .confirmationDialog("Close this session for everyone?", isPresented: $confirmClose, titleVisibility: .visible) {
+                            Button("Close it for everyone", role: .destructive) { model.closeTable(p.tableId) }
+                        } message: { Text("Everyone at the table is asked how it went, and the lamp goes out.") }
                 }
             }
             .padding(Theme.Space.xl)

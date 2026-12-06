@@ -6,6 +6,7 @@ struct TableView: View {
     @Environment(AppModel.self) private var model
     @State private var showChair = false
     @State private var confirmLeave = false
+    @State private var confirmClose = false
     @State private var sent: Set<String> = []
 
     private static let cheers = ["You've got this.", "One more page.", "Proud of you.", "Saving your seat."]
@@ -109,14 +110,18 @@ struct TableView: View {
             }
             .padding(Theme.Space.xl)
         }
+        .contentMargins(.bottom, 96, for: .scrollContent)
         .background(PaperBackground(lamp: live == nil ? 0.2 : 0.8))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             Menu {
-                if let live, live.hostId == model.me?.id { Button("Close this session for everyone", role: .destructive) { model.closeTable(t.id) } }
+                if let live, live.hostId == model.me?.id { Button("Close this session for everyone", role: .destructive) { confirmClose = true } }
                 Button("Leave this table", role: .destructive) { confirmLeave = true }
             } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Table options")
         }
+        .confirmationDialog("Close this session for everyone?", isPresented: $confirmClose, titleVisibility: .visible) {
+            Button("Close it for everyone", role: .destructive) { model.closeTable(t.id) }
+        } message: { Text("Everyone at the table is asked how it went, and the lamp goes out.") }
         .confirmationDialog("Leave \(t.name)?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Leave", role: .destructive) { model.run { try await model.backend.leaveTable(t.id) } }
         } message: { Text("Your streak here goes with you. You can be invited back.") }
