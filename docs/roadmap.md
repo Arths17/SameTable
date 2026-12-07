@@ -20,16 +20,17 @@
 - New furniture arrives once; removed pieces stay on the shelf. Unlocks do not decay, and personal history removal preserves earned cosmetics. Offline layout replay cannot overwrite earned counters.
 - Gates: 59 emulator tests, Foundation progression/recovery tests and native builds. Physical-device blocking and live rules activation remain separate gates.
 
-## 4. Apple experience — session reminder milestone implemented
-- Optional local session-end reminder, off by default; explicit permission, generic Lock Screen text, cancellation on completion/account changes and recovery after launch. No push server, marketing or repeated streak reminders.
-- Reminder lifecycle/race tests and native builds pass; physical delivery under notification settings/Focus modes remains a manual check.
-- Existing Dynamic Type, VoiceOver labels, Reduce Motion, light/dark and focus haptics are preserved; room editor checked in light/dark. Widgets, Live Activities and App Intents remain future focused enhancements, not prerequisites for core use.
+## 4. Apple experience — native integration implemented, device gates pending
+- Home/Lock widgets and optional local Live Activities reuse Nib and the paper/ink palette. Public projection contains only optional start/end dates; countdown/activity sharing is off by default. No private goals, people, group names or journal/account IDs.
+- iOS 18+ App Intents open the focus composer or current nook; user confirmation still starts focus and optional blocking. Reviewed friend/table deep links survive account setup and never send requests or grant access themselves.
+- Separate optional session-end and daily commitment reminders, generic text, permission only after explicit opt-in; cancellation/recovery uses generation guards. Solo journal recovery remains wall-clock based and offline.
+- Native builds include the widget and three Screen Time extensions. Focus/route/privacy/reminder/controller regressions tested. Device notification delivery, Live Activity/system-widget behavior, VoiceOver and Family Controls remain manual release checks in docs/real-device-tests.md.
 
 ## 5. Sustainable business
 - Investigate StoreKit 2, premium customization/schedules/reports and optional cosmetic purchases. Core focus, basic blocking, friends and all safety features remain free. Pricing ($2.99–$4.99/month candidate) and live products require approval.
 
 ## Current work
-Phase 2 and the core Phase 3 progression system are implemented. The optional native session-end reminder is implemented too. Next focused work: broader accessibility/device flow verification and useful widget/Live Activity design. These are independent of Firestore activation and Screen Time approval. Physical-device Screen Time verification gates only the blocking feature's release. Firestore deployment gates live new-schema features, not local implementation or emulator testing.
+Phase 4 native integration is implemented; physical-device verification remains pending for system surfaces, notifications and blocking. Continue with local-only StoreKit 2 prototyping and launch drafts. Firestore activation is a separate approval gate; it does not block local/emulator development.
 
 ## Verification record
 See docs/verification.md for commands, results and remaining manual checks. Routine commits and verified pushes to Arths17/SameTable are authorized. No rules deployment, paid services or publishing authorized. Preserve history and remote-locking; no force-pushes or branch deletions.

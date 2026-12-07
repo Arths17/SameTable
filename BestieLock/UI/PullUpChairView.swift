@@ -13,8 +13,9 @@ struct PullUpChairView: View {
     @State private var showPicker = false
     @State private var commitmentID: String?
 
-    init(table: StudyTable?, commitment: FocusCommitment? = nil) {
+    init(table: StudyTable?, commitment: FocusCommitment? = nil, initialMinutes: Int = 25) {
         self.table = table
+        _minutes = State(initialValue: min(240, max(15, initialMinutes)))
         _goal = State(initialValue: commitment?.title ?? "")
         _activity = State(initialValue: commitment?.activity ?? .study)
         _commitmentID = State(initialValue: commitment?.id)

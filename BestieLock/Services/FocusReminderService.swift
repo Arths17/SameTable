@@ -22,6 +22,7 @@ final class FocusReminderService {
     private(set) var message: String?
     private let delivery: ReminderDelivery
     private let defaults: UserDefaults
+    private let preferenceKey: String
     private var generation = 0
     private var preferenceGeneration = 0
     private var requestID: String?
@@ -29,11 +30,12 @@ final class FocusReminderService {
     private var contextOwner: String?
     private struct Plan: Equatable { var owner: String; var session: String; var end: Date }
 
-    init(delivery: ReminderDelivery, defaults: UserDefaults = .standard) {
+    init(delivery: ReminderDelivery, defaults: UserDefaults = .standard, preferenceKey: String = "focus.reminders") {
+        self.preferenceKey = preferenceKey
         self.delivery = delivery
         self.defaults = defaults
-        enabled = defaults.bool(forKey: "focus.reminders.enabled")
-        requestID = defaults.string(forKey: "focus.reminders.request")
+        enabled = defaults.bool(forKey: preferenceKey + ".enabled")
+        requestID = defaults.string(forKey: preferenceKey + ".request")
     }
 
     static func live() -> FocusReminderService {
@@ -49,13 +51,26 @@ final class FocusReminderService {
         #endif
     }
 
+    static func daily() -> FocusReminderService {
+        #if canImport(UserNotifications)
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-focusPreview") {
+            return FocusReminderService(delivery: PreviewReminderDelivery(), preferenceKey: "focus.daily")
+        }
+        #endif
+        return FocusReminderService(delivery: AppleReminderDelivery(daily: true), preferenceKey: "focus.daily")
+        #else
+        return FocusReminderService(delivery: PreviewReminderDelivery(), preferenceKey: "focus.daily")
+        #endif
+    }
+
     func setEnabled(_ on: Bool, session: Participation?, owner: String) async {
         preferenceGeneration += 1
         let token = preferenceGeneration
         let contextGeneration = generation
         if !on {
             enabled = false
-            defaults.set(false, forKey: "focus.reminders.enabled")
+            defaults.set(false, forKey: preferenceKey + ".enabled")
             reconcile(session: nil, owner: owner, force: true)
             message = nil
             return
@@ -66,7 +81,7 @@ final class FocusReminderService {
             let allowed = try await delivery.requestPermission()
             guard token == preferenceGeneration else { return }
             enabled = allowed
-            defaults.set(allowed, forKey: "focus.reminders.enabled")
+            defaults.set(allowed, forKey: preferenceKey + ".enabled")
             message = allowed ? nil : "Reminders are off in iPhone Settings. Your focus timer still works."
             if !allowed { reconcile(session: nil, owner: contextOwner ?? owner, force: true) }
             else if contextGeneration == generation { reconcile(session: session, owner: owner, force: true) }
@@ -87,19 +102,19 @@ final class FocusReminderService {
         let token = generation
         if let old = requestID { delivery.cancel(identifier: old) }
         requestID = nil
-        defaults.removeObject(forKey: "focus.reminders.request")
+        defaults.removeObject(forKey: preferenceKey + ".request")
         plan = desired
         guard let desired else { return }
         let id = "sametable.focus." + UUID().uuidString
         requestID = id
-        defaults.set(id, forKey: "focus.reminders.request")
+        defaults.set(id, forKey: preferenceKey + ".request")
         Task { [weak self] in
             guard let self else { return }
             let permission = await self.delivery.permission()
             guard token == self.generation else { return }
             guard permission == .allowed else {
                 self.enabled = false
-                self.defaults.set(false, forKey: "focus.reminders.enabled")
+                self.defaults.set(false, forKey: preferenceKey + ".enabled")
                 self.message = "Reminders are off in iPhone Settings. Your focus timer still works."
                 self.reconcile(session: nil, owner: owner, force: true)
                 return
@@ -129,6 +144,8 @@ final class PreviewReminderDelivery: ReminderDelivery {
 @MainActor
 private final class AppleReminderDelivery: ReminderDelivery {
     private let center = UNUserNotificationCenter.current()
+    private let daily: Bool
+    init(daily: Bool = false) { self.daily = daily }
     func permission() async -> ReminderPermission {
         switch await center.notificationSettings().authorizationStatus {
         case .authorized, .provisional, .ephemeral: return .allowed
@@ -140,15 +157,15 @@ private final class AppleReminderDelivery: ReminderDelivery {
     func schedule(identifier: String, at date: Date) async throws {
         guard date > .now else { return }
         let content = UNMutableNotificationContent()
-        content.title = "A little room to reflect"
-        content.body = "Your focus timer has ended. Tell Nib how it went when you're ready."
+        content.title = daily ? "A little room for what matters" : "A little room to reflect"
+        content.body = daily ? "Your nook is here when you need it. Choose one thing, at your own pace." : "Your focus timer has ended. Tell Nib how it went when you're ready."
         content.sound = .default
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        if !daily { calendar.timeZone = TimeZone(secondsFromGMT: 0)! }
+        var components = calendar.dateComponents(daily ? [.hour, .minute] : [.year, .month, .day, .hour, .minute, .second], from: date)
         components.timeZone = calendar.timeZone
         let request = UNNotificationRequest(identifier: identifier, content: content,
-                                            trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false))
+                                            trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: daily))
         try await center.add(request)
     }
     func cancel(identifier: String) {

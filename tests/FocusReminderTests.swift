@@ -104,6 +104,21 @@ struct FocusReminderTests {
         await denying.value
         await settle()
         assert(!service.enabled && delivery.scheduled.isEmpty, "Late permission denial cancels the current context too")
+        let dailyDelivery = TestReminderDelivery()
+        let dailyCore = FocusReminderService(delivery: dailyDelivery, defaults: defaults, preferenceKey: "test.daily")
+        let daily = DailyCommitmentReminder(service: dailyCore)
+        daily.reconcile(owner: "a", hasCommitments: true)
+        await settle()
+        assert(!dailyCore.enabled && dailyDelivery.scheduled.isEmpty)
+        let nextDaily = daily.session(hasCommitments: true, now: now)!
+        assert(nextDaily.endsAt > now && nextDaily.endsAt.timeIntervalSince(now) <= 25 * 3600)
+        assert(daily.session(hasCommitments: false) == nil)
+        await dailyCore.setEnabled(true, session: nextDaily, owner: "a")
+        await settle()
+        assert(dailyDelivery.scheduled.count == 1)
+        daily.reconcile(owner: "b", hasCommitments: false)
+        await settle()
+        assert(dailyDelivery.scheduled.isEmpty, "No reminders after leaving an account with commitments")
         print("PASS: opt-in reminders, deduplication, early completion, account changes, asynchronous cancellation, denial/revocation, expired recovery")
     }
 }

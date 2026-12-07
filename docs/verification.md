@@ -38,3 +38,9 @@ Existing server data and Firebase versions untouched. Solo records stay local, g
 - App controller diagnostics cover reminder scheduling/cancellation alongside the existing focus, offline shared accountability and permanent-room checks. Closing unrelated sheets does not reopen an existing focus cover.
 - Debug Simulator and unsigned Release iPhoneOS builds passed. The actual Apple notification API is compiled; physical notification delivery is **not** claimed verified. No new Firestore changes in this milestone; the 59-test rules result remains applicable.
 - Session reminders contain no goal, table name, friend or app token. Debug focus previews use a no-delivery transport and never request real notification permission.
+
+## Phase 4 native integration
+- Added widget extension to the existing app, preserving bundle IDs/history and sharing only Nib art, theme, and the sanitized start/end projection. Debug Simulator and unsigned Release iPhoneOS builds include all four extensions; install validation also checks extension bundle versions.
+- `tests/run-native-tests.sh`: public JSON schema/default privacy, expired projection, route round trips and malformed/duplicate/credential/path rejection. Reminder tests also cover separate daily opt-in, next local time, empty commitments and account cancellation. Existing lifecycle, journal, cooperative/offline and controller checks remain required.
+- Shortcuts export compiler validation enforces application-name utterances. Intents are available on iOS 18+; widgets/Live Activities support the app's iOS 17 minimum. No notification, Live Activity or real blocking delivery is claimed verified on a physical device.
+- No Firestore/schema changes; the prior 59-test emulator result remains applicable. No rules deployment, live product registration or publishing.

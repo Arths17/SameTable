@@ -27,11 +27,12 @@ struct NibView: View {
     var size: CGFloat = 80
     var pencil = false
     var accessory: NibAccessory = .none
+    var staticArtwork = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { tl in
-            let t = reduceMotion ? 0 : tl.date.timeIntervalSinceReferenceDate
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || staticArtwork)) { tl in
+            let t = (reduceMotion || staticArtwork) ? 0 : tl.date.timeIntervalSinceReferenceDate
             Canvas { ctx, sz in Self.draw(&ctx, sz, mood, NibPalette.covers[cover % NibPalette.covers.count], t, pencil, accessory) }
         }
         .frame(width: size, height: size * 1.25)

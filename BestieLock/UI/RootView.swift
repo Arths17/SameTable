@@ -71,18 +71,57 @@ struct ErrorBanner: View {
     }
 }
 
+private struct LinkedDestination: Identifiable {
+    let id = UUID()
+    let route: AppRoute
+}
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
+    @State private var linked: LinkedDestination?
+    @State private var selectedTab = 0
     var body: some View {
-        TabView {
+        TabView(selection: $selectedTab) {
             NavigationStack { TablesView() }
                 .tabItem { Label("Home", systemImage: "chair.lounge") }
-                .badge(model.tableInvites.count)
+                .badge(model.tableInvites.count).tag(0)
             NavigationStack { if model.signedIn { FriendsView() } else { SignInView() } }
                 .tabItem { Label("Friends", systemImage: "person.2") }
-                .badge(model.incomingRequests.count)
+                .badge(model.incomingRequests.count).tag(1)
             NavigationStack { SettingsView() }
-                .tabItem { Label("Settings", systemImage: "gearshape") }
+                .tabItem { Label("Settings", systemImage: "gearshape") }.tag(2)
+        }
+        .onChange(of: model.route, initial: true) { _, route in
+            guard let route else { return }
+            model.route = nil
+            selectedTab = 0
+            switch route {
+            case .resume:
+                if model.participation != nil { model.studyHidden = false }
+            case .home: break
+            case .focus where model.participation != nil: model.studyHidden = false
+            default: linked = LinkedDestination(route: route)
+            }
+        }
+        .sheet(item: $linked, onDismiss: { model.revealStudy() }) { destination in
+            NavigationStack {
+                switch destination.route {
+                case .focus(let minutes): PullUpChairView(table: nil, initialMinutes: minutes)
+                case .friend(let code):
+                    if model.signedIn { FriendsView(invitationCode: code).toolbar { Button("Done") { linked = nil } } }
+                    else { SignInView().toolbar { Button("Cancel") { linked = nil } } }
+                case .table(let id):
+                    if !model.signedIn { SignInView().toolbar { Button("Cancel") { linked = nil } } }
+                    else if model.tables.contains(where: { $0.id == id }) { TableView(tableId: id).toolbar { Button("Done") { linked = nil } } }
+                    else {
+                        VStack(spacing: 16) {
+                            Text("A private table").font(Theme.title)
+                            Text("A link doesn't grant access. Ask your friend for a table invitation, then accept it on Home.")
+                            Button("Back to Home") { linked = nil }
+                        }.padding()
+                    }
+                default: EmptyView()
+                }
+            }.withErrorBanner()
         }
     }
 }

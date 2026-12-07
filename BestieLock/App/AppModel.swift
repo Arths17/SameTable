@@ -11,7 +11,11 @@ final class AppModel {
     /// Shown as a banner. Cleared by the UI.
     var errorText: String?
     let journal: FocusJournal
+    let surfaces = FocusSurfaceService()
+    let dailyReminder = DailyCommitmentReminder()
+    var route: AppRoute?
     let reminders: FocusReminderService
+    var surfaceParticipation: Participation? { snapshot.signedIn && snapshot.me == nil ? nil : participation }
     var participation: Participation? { journal.state.active }
     var history: [FocusRecord] { journal.state.history }
     var personalCommitments: [FocusCommitment] { (journal.state.commitments ?? []).filter { !$0.archived } }
@@ -84,6 +88,8 @@ final class AppModel {
             if snap.me != nil { UserDefaults.standard.removeObject(forKey: "participation") }
             self.reconcileLock()
             self.reminders.reconcile(session: self.participation, owner: self.journal.owner)
+            self.surfaces.reconcile(session: self.surfaceParticipation, owner: self.journal.owner)
+            self.dailyReminder.reconcile(owner: self.journal.owner, hasCommitments: !self.commitments.isEmpty)
         }
         ticker?.cancel()
         ticker = Task { [weak self] in
@@ -197,6 +203,8 @@ final class AppModel {
         // Home shows pending check-out; don't force a cover over another sheet when time expires.
         if now.timeIntervalSince(lastSync) >= 60 { syncHistory() }
         reconcileLock()
+        surfaces.reconcile(session: surfaceParticipation, owner: journal.owner)
+        dailyReminder.reconcile(owner: journal.owner, hasCommitments: !commitments.isEmpty)
         #if canImport(FamilyControls) && canImport(ManagedSettings) && canImport(DeviceActivity)
         if AppConfig.useRealBlocking && blocking is ScreenTimeBlockingService { ShieldController.expireIfNeeded(now: now) }
         #endif
@@ -256,6 +264,7 @@ final class AppModel {
         lockProblem = nil
         reconcileLock()
         reminders.reconcile(session: participation, owner: journal.owner)
+        surfaces.reconcile(session: surfaceParticipation, owner: journal.owner)
         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
     }
 
@@ -280,6 +289,7 @@ final class AppModel {
             lockProblem = nil
             reconcileLock()
             reminders.reconcile(session: participation, owner: journal.owner)
+            surfaces.reconcile(session: surfaceParticipation, owner: journal.owner)
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
             return true
         } catch { errorText = error.localizedDescription; return false }
@@ -293,6 +303,7 @@ final class AppModel {
             focusNeedsReveal = false
             blocking.clear()
             reminders.reconcile(session: nil, owner: journal.owner)
+            surfaces.reconcile(session: nil, owner: journal.owner)
             lockProblem = nil
             backend.watchTable(nil)
             watchers.removeAll()
@@ -419,6 +430,7 @@ final class AppModel {
         do { try journal.update { $0.active?.finishedAt = .now } }
         catch { errorText = error.localizedDescription }
         reminders.reconcile(session: participation, owner: journal.owner)
+        surfaces.reconcile(session: surfaceParticipation, owner: journal.owner)
     }
 
     func signOut() {
@@ -427,6 +439,8 @@ final class AppModel {
         // Keep this account's journal for its next sign-in; never expose it to the next account.
         do { try journal.load(owner: "guest") } catch { errorText = error.localizedDescription }
         reminders.reconcile(session: nil, owner: journal.owner, force: true)
+        surfaces.reconcile(session: nil, owner: journal.owner, force: true)
+        dailyReminder.reconcile(owner: journal.owner, hasCommitments: false, force: true)
         snapshot = Snapshot()
         backend.signOut()
     }
@@ -437,6 +451,8 @@ final class AppModel {
         if ok {
             blocking.clear()
             reminders.reconcile(session: nil, owner: journal.owner, force: true)
+            surfaces.reconcile(session: nil, owner: journal.owner, force: true)
+            dailyReminder.reconcile(owner: journal.owner, hasCommitments: false, force: true)
             do { try journal.delete(owner: owner); try journal.load(owner: "guest") }
             catch { errorText = "Account deleted. Couldn't remove local history: \(error.localizedDescription)" }
         }
@@ -450,6 +466,8 @@ final class AppModel {
         if revoked { endLockEarly() }
         reconcileLock()
         reminders.reconcile(session: participation, owner: journal.owner, force: true)
+        surfaces.reconcile(session: surfaceParticipation, owner: journal.owner, force: true)
+        dailyReminder.reconcile(owner: journal.owner, hasCommitments: !commitments.isEmpty, force: true)
         syncHistory()
     }
 
@@ -457,6 +475,7 @@ final class AppModel {
         await reminders.setEnabled(on, session: participation, owner: journal.owner)
         // Authorization can finish after the session/account changed. Reconcile the current context.
         reminders.reconcile(session: participation, owner: journal.owner, force: true)
+        surfaces.reconcile(session: surfaceParticipation, owner: journal.owner, force: true)
     }
 
     func requestScreenTimeAccess() async { authorization = await blocking.requestAuthorization() }
@@ -487,9 +506,7 @@ final class AppModel {
     }
 
     func handle(url: URL) {
-        guard url.scheme == AppConfig.inviteScheme,
-              let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "code" })?.value
-        else { return }
-        run { [self] in try await backend.addFriend(usernameOrCode: code) }
+        // Links only navigate or prefill a review. They never start locks, join tables or send requests.
+        if let parsed = AppRoute.parse(url) { route = parsed; studyHidden = true }
     }
 }

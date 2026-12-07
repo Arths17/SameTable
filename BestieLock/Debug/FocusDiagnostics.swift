@@ -21,6 +21,11 @@ enum FocusDiagnostics {
         let blocking = MockBlockingService()
         let model = AppModel(backend: backend, blocking: blocking, journal: FocusJournal(directory: directory), reminders: reminders)
         model.start()
+        model.handle(url: AppRoute.friend("TBL-ABCD").url)
+        assert(model.route == .friend("TBL-ABCD") && model.participation == nil, "An invitation only prefills review")
+        model.handle(url: AppRoute.focus(45).url)
+        assert(model.route == .focus(45) && model.participation == nil, "A shortcut cannot silently start focus or blocking")
+        model.route = nil
         assert(model.startSolo(minutes: 25, goal: "Read", activity: .reading, lockMyself: true))
         assert(model.studyHidden, "Wait for setup dismissal before presenting the study cover")
         model.revealStudy()

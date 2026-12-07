@@ -78,3 +78,8 @@ Shared interiors and aggregate kept-promise counts are visible to current table 
 
 ## Optional session reminders
 The reminder preference is device-scoped and off by default. Permission is requested only after an explicit Settings action. One local notification uses generic text, never the goal, table, friend names or app selection. Only a random request identifier and the opt-in preference are persisted; no APNs token, server push, marketing or recurring engagement notification is added. Completion/account transitions cancel the notice. Device delivery/Focus-mode behavior requires manual verification; this is separate from Screen Time entitlement approval.
+
+## Native surfaces and daily commitment reminders (Phase 4)
+Widgets read a separate App Group file containing only optional start/end dates, never journal goals, account IDs, tables, outcomes or friends. Countdown sharing and Live Activities are off by default; opting out/account changes clears the projection and ends local activities. Live Activity attributes use a random identifier and the same two dates. No push token or ActivityKit server is added. OS refresh/stale behavior remains subject to device testing.
+
+Daily commitment reminders are a separate, explicitly enabled local notification with a user-chosen time and generic text. This updates the earlier session-only reminder scope; there is still no marketing, streak pressure or server notification. Empty commitment lists/account exits cancel the request. Preferences are device-owned. Custom-scheme invitations only prefill explicit review; table links convey no authorization. No universal-link association or web collection has been configured.

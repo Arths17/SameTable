@@ -33,6 +33,8 @@ struct TableView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 Text(t.name).font(Theme.display).foregroundStyle(Theme.ink)
+                ShareLink(item: AppRoute.table(t.id).url) { Label("Share table link", systemImage: "square.and.arrow.up") }
+                Text("Only invited members can open this table. A link never adds someone.").font(.footnote).foregroundStyle(Theme.inkSoft)
 
                 NookScene(level: model.nookLevel(t), seats: model.nookSeats(t), lampOn: live != nil, label: model.nookLabel(t), style: model.nookStyle(for: t))
                 let kept = model.cooperation(t.id).nook?.keptPromises ?? 0

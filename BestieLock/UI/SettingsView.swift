@@ -9,13 +9,34 @@ struct SettingsView: View {
     var body: some View {
         List {
             Section {
+                Toggle("Show my countdown outside SameTable", isOn: Binding(get: { model.surfaces.enabled }, set: {
+                    model.surfaces.setEnabled($0, session: model.participation, owner: model.journal.owner)
+                }))
+                if let message = model.surfaces.message { Text(message).font(.footnote) }
+            } header: { SectionLabel("Widgets & Live Activities") } footer: {
+                Text("Off by default. Widgets open your nook without showing activity. Opt in to your own countdown and a Live Activity. Goals, tables and friends are never included. iOS controls widget refresh and Live Activity availability.")
+            }
+
+            Section {
                 Toggle("Remind me when focus ends", isOn: Binding(get: { model.reminders.enabled }, set: { on in
                     Task { await model.setReminderPreference(on) }
                 })).disabled(model.reminders.requesting)
                 if let message = model.reminders.message { Text(message).font(.footnote).foregroundStyle(Theme.inkSoft) }
+                Toggle("A daily moment for my commitments", isOn: Binding(get: { model.dailyReminder.service.enabled }, set: { on in
+                    Task {
+                        await model.dailyReminder.service.setEnabled(on, session: model.dailyReminder.session(hasCommitments: !model.commitments.isEmpty), owner: model.journal.owner)
+                        model.dailyReminder.reconcile(owner: model.journal.owner, hasCommitments: !model.commitments.isEmpty, force: true)
+                    }
+                })).disabled(model.dailyReminder.service.requesting)
+                if model.dailyReminder.service.enabled {
+                    DatePicker("Daily reminder", selection: Binding(get: { model.dailyReminder.time }, set: {
+                        model.dailyReminder.setTime($0, owner: model.journal.owner, hasCommitments: !model.commitments.isEmpty)
+                    }), displayedComponents: .hourAndMinute)
+                }
+                if let message = model.dailyReminder.service.message { Text(message).font(.footnote) }
                 Link("Notification settings", destination: URL(string: UIApplication.openSettingsURLString)!)
             } header: { SectionLabel("A gentle reminder") } footer: {
-                Text("Off by default. One optional local reminder at the end of your session. Goals, table names and friends never appear on the Lock Screen. No streak reminders, marketing or server notifications.")
+                Text("Off by default. Choose a session-end reminder or one daily local reminder while you have commitments. Goals, table names and friends never appear on the Lock Screen. No streak reminders, marketing or server notifications.")
             }
             Section {
                 LabeledContent("Screen Time access", value: authText)

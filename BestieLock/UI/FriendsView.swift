@@ -3,6 +3,7 @@ import SwiftUI
 /// Friends are how you find people for a table. Adding one only lets you invite each other to tables.
 struct FriendsView: View {
     @Environment(AppModel.self) private var model
+    var invitationCode: String?
     @State private var query = ""
     @State private var busy = false
     @State private var removing: Friend?
@@ -29,7 +30,7 @@ struct FriendsView: View {
                     Text("Your code").font(.footnote).foregroundStyle(Theme.inkSoft)
                     Text(model.snapshot.inviteCode).font(Theme.hand(26)).foregroundStyle(Theme.ink)
                     Spacer()
-                    ShareLink(item: "Come study with me on SameTable. My code is \(model.snapshot.inviteCode)") { Image(systemName: "square.and.arrow.up").frame(width: Theme.minTap, height: Theme.minTap) }
+                    ShareLink(item: AppRoute.friend(model.snapshot.inviteCode).url) { Image(systemName: "square.and.arrow.up").frame(width: Theme.minTap, height: Theme.minTap) }
                         .accessibilityLabel("Share your code")
                 }
 
@@ -82,6 +83,7 @@ struct FriendsView: View {
             }
             .padding(Theme.Space.xl)
         }
+        .onAppear { if let invitationCode { query = invitationCode } }
         .scrollDismissesKeyboard(.interactively)
         .contentMargins(.bottom, 96, for: .scrollContent)
         .background(PaperBackground(lamp: 0.25))
