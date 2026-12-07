@@ -3,6 +3,7 @@ import SwiftUI
 /// Friends are how you find people for a table. Adding one only lets you invite each other to tables.
 struct FriendsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     var invitationCode: String?
     @State private var query = ""
     @State private var busy = false
@@ -14,7 +15,11 @@ struct FriendsView: View {
                 Text("Friends").font(Theme.display).foregroundStyle(Theme.ink)
 
                 SectionLabel("Add someone")
-                HStack {
+                if invitationCode != nil {
+                    Text("Your friend shared a code. Review it below and choose Add to send a request. This doesn't share your goals or join a table.").font(.footnote).foregroundStyle(Theme.inkSoft)
+                }
+                let addLayout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+                addLayout {
                     TextField("Their username or code (TBL-…)", text: $query)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().paperField("add")
                     Button("Add") {

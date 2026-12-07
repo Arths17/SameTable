@@ -26,11 +26,15 @@
 - Separate optional session-end and daily commitment reminders, generic text, permission only after explicit opt-in; cancellation/recovery uses generation guards. Solo journal recovery remains wall-clock based and offline.
 - Native builds include the widget and three Screen Time extensions. Focus/route/privacy/reminder/controller regressions tested. Device notification delivery, Live Activity/system-widget behavior, VoiceOver and Family Controls remain manual release checks in docs/real-device-tests.md.
 
-## 5. Sustainable business
-- Investigate StoreKit 2, premium customization/schedules/reports and optional cosmetic purchases. Core focus, basic blocking, friends and all safety features remain free. Pricing ($2.99–$4.99/month candidate) and live products require approval.
+## 5. Sustainable business — local StoreKit foundation implemented
+- Debug-only StoreKit 2 lab, unsynced local configuration and hosted XCTest target. Monthly/annual subscription fixtures and an independent one-time cosmetic fixture; all prices explicitly test-only, no live products or pricing approval.
+- Local verified AppTransaction gates the lab. Verified recognized transactions, active subscription status, expiration/revocation/upgrade checks, updates, explicit Restore and recovery; no Firestore/client premium fields. Release has no paywall or purchase APIs.
+- All existing solo focus, basic voluntary blocking, private tables, commitments, standard earned furniture/accessories, privacy and safety remain free. Premium artwork/catalog, schedules/insights and production monetization remain future work subject to approved benefits/pricing.
+- Product refinements: clearer first-session and asynchronous invitation copy, adaptive large-text duration/friend controls, daily reminders follow local clock time when travelling and reconcile immediately after commitment changes.
+- Gates: Foundation entitlement policy and actual hosted StoreKit purchase/refund/recovery tests. Forced expiration is checked after explicit Restore; automatic expiration, cancellation/pending and billing-state UI remain manual checks. See docs/storekit-testing.md.
 
 ## Current work
-Phase 4 native integration is implemented; physical-device verification remains pending for system surfaces, notifications and blocking. Continue with local-only StoreKit 2 prototyping and launch drafts. Firestore activation is a separate approval gate; it does not block local/emulator development.
+Phase 4 native integration and the Phase 5 local StoreKit foundation are implemented. Physical system-surface/notification/blocking checks, production commerce decisions and Firestore activation remain separate gates. Continue launch-preparation drafts; none of these gates authorizes deployment, publication or spending.
 
 ## Verification record
 See docs/verification.md for commands, results and remaining manual checks. Routine commits and verified pushes to Arths17/SameTable are authorized. No rules deployment, paid services or publishing authorized. Preserve history and remote-locking; no force-pushes or branch deletions.

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="2720" version="1.3">
+ <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+  <BuildActionEntries><BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="NO" buildForArchiving="NO" buildForAnalyzing="YES"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="000000000000000100000000" BuildableName="BestieLock.app" BlueprintName="BestieLock" ReferencedContainer="container:BestieLock.xcodeproj"/></BuildActionEntry></BuildActionEntries>
+ </BuildAction>
+ <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES">
+  <Testables><TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="AA0000000000000000000500" BuildableName="SameTableStoreTests.xctest" BlueprintName="SameTableStoreTests" ReferencedContainer="container:BestieLock.xcodeproj"/></TestableReference></Testables>
+  <StoreKitConfigurationFileReference identifier="../../BestieLock/Resources/StoreKit/SameTableLocal.storekit"/>
+ </TestAction>
+ <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="NO">
+  <BuildableProductRunnable runnableDebuggingMode="0"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="000000000000000100000000" BuildableName="BestieLock.app" BlueprintName="BestieLock" ReferencedContainer="container:BestieLock.xcodeproj"/></BuildableProductRunnable>
+  <CommandLineArguments><CommandLineArgument argument="-focusPreview" isEnabled="YES"/><CommandLineArgument argument="-localStoreTesting" isEnabled="YES"/></CommandLineArguments>
+  <StoreKitConfigurationFileReference identifier="../../BestieLock/Resources/StoreKit/SameTableLocal.storekit"/>
+ </LaunchAction>
+ <AnalyzeAction buildConfiguration="Debug"/>
+</Scheme>

@@ -14,6 +14,7 @@ final class AppModel {
     let surfaces = FocusSurfaceService()
     let dailyReminder = DailyCommitmentReminder()
     var route: AppRoute?
+    var pendingReviewedLink: AppRoute?
     let reminders: FocusReminderService
     var surfaceParticipation: Participation? { snapshot.signedIn && snapshot.me == nil ? nil : participation }
     var participation: Participation? { journal.state.active }
@@ -36,6 +37,7 @@ final class AppModel {
                 if !archived && (state.commitments ?? []).filter({ !$0.archived }).count >= 20 { throw FocusStateError.invalidCommitment }
                 state.commitments?[index].archived = archived
             }
+            dailyReminder.reconcile(owner: journal.owner, hasCommitments: !commitments.isEmpty)
         } catch { errorText = error.localizedDescription }
     }
     var guestAccess = UserDefaults.standard.bool(forKey: "focus.guestAccess")
@@ -270,6 +272,11 @@ final class AppModel {
 
     func revealStudy() {
         guard focusNeedsReveal, participation != nil else { return }
+        if pendingReviewedLink != nil {
+            // Close the linked table's outer review before revealing the new focus cover.
+            pendingReviewedLink = nil
+            return
+        }
         focusNeedsReveal = false
         studyHidden = false
     }
@@ -434,6 +441,8 @@ final class AppModel {
     }
 
     func signOut() {
+        pendingReviewedLink = nil
+        route = nil
         focusNeedsReveal = false
         endLockEarly()
         // Keep this account's journal for its next sign-in; never expose it to the next account.
@@ -449,6 +458,8 @@ final class AppModel {
         let owner = journal.owner
         let ok = await attempt { [backend] in try await backend.deleteAccount(password: password) }
         if ok {
+            pendingReviewedLink = nil
+            route = nil
             blocking.clear()
             reminders.reconcile(session: nil, owner: journal.owner, force: true)
             surfaces.reconcile(session: nil, owner: journal.owner, force: true)
@@ -507,6 +518,13 @@ final class AppModel {
 
     func handle(url: URL) {
         // Links only navigate or prefill a review. They never start locks, join tables or send requests.
-        if let parsed = AppRoute.parse(url) { route = parsed; studyHidden = true }
+        if let parsed = AppRoute.parse(url) {
+            switch parsed {
+            case .friend, .table: pendingReviewedLink = parsed
+            default: pendingReviewedLink = nil
+            }
+            route = parsed
+            studyHidden = true
+        }
     }
 }

@@ -111,6 +111,7 @@ struct NewCommitmentView: View {
                     }
                     do {
                         try model.journal.update { try $0.addCommitment(title: title, activity: activity, cadence: cadence, target: target) }
+                        model.dailyReminder.reconcile(owner: model.journal.owner, hasCommitments: !model.commitments.isEmpty)
                         dismiss()
                     } catch { model.errorText = error.localizedDescription }
                 }.disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

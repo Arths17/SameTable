@@ -107,6 +107,8 @@
         },
       ],
     }, {
+      "kind": "folder", "path": "SameTableStoreTests", "target-membership": [ "SameTableStoreTests" ]
+    }, {
       "kind": "folder",
       "path": "SameTableWidgets",
       "target-membership": [
@@ -142,6 +144,7 @@
         { "path": "<PRODUCTS>/OfflimitsMonitor.appex", "id": "ABA576A930C4D9E700B332B2", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "BestieLock/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
         { "path": "<PRODUCTS>/OfflimitsShield.appex", "id": "ABA576BD30C4DB4900B332B2", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "BestieLock/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
         { "path": "<PRODUCTS>/OfflimitsShieldAction.appex", "id": "ABA576D230C4DBDC00B332B2", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "BestieLock/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
+        { "path": "<PRODUCTS>/SameTableStoreTests.xctest", "id": "AA0000000000000000000501", "type": "wrapper.cfbundle", "index": false },
         { "path": "<PRODUCTS>/SameTableWidgets.appex", "id": "AA0000000000000000000401", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "BestieLock/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
       ],
     },
@@ -336,6 +339,27 @@
         "VALIDATE_PRODUCT[config=Release]": "YES",
       },
     }, {
+      "name": "SameTableStoreTests",
+      "id": "AA0000000000000000000500",
+      "product": "Products/SameTableStoreTests.xctest",
+      "product-type": "bundle.unit-test",
+      "dependencies": [ "BestieLock" ],
+      "build-phases": [ "compile-sources", "frameworks", "resources" ],
+      "build-settings": {
+        "BUNDLE_LOADER": "$(TEST_HOST)",
+        "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/BestieLock.app/BestieLock",
+        "TEST_TARGET_NAME": "BestieLock",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.atharvranjan.offlimits.storetests",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+        "SDKROOT": "iphoneos",
+        "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
+        "SWIFT_VERSION": "5.0",
+        "ENABLE_TESTING_SEARCH_PATHS": "YES",
+        "TARGETED_DEVICE_FAMILY": "1,2"
+      }
+    }, {
       "name": "SameTableWidgets",
       "id": "AA0000000000000000000400",
       "product": "Products/SameTableWidgets.appex",
@@ -349,10 +373,9 @@
         "APPLICATION_EXTENSION_API_ONLY": "YES",
         "CODE_SIGN_ENTITLEMENTS": "SameTableWidgets/SameTableWidgets.entitlements",
         "CODE_SIGN_STYLE": "Automatic",
+        "CURRENT_PROJECT_VERSION": "1",
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_FILE": "SameTableWidgets/Info.plist",
-        "CURRENT_PROJECT_VERSION": "1",
-        "MARKETING_VERSION": "1.0",
         "INFOPLIST_KEY_CFBundleDisplayName": "SameTable",
         "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
         "LD_RUNPATH_SEARCH_PATHS": [
@@ -360,6 +383,7 @@
           "@executable_path/Frameworks",
           "@executable_path/../../Frameworks",
         ],
+        "MARKETING_VERSION": "1.0",
         "PRODUCT_BUNDLE_IDENTIFIER": "com.atharvranjan.offlimits.widgets",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "SDKROOT": "iphoneos",

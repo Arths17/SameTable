@@ -163,7 +163,7 @@ private final class AppleReminderDelivery: ReminderDelivery {
         var calendar = Calendar(identifier: .gregorian)
         if !daily { calendar.timeZone = TimeZone(secondsFromGMT: 0)! }
         var components = calendar.dateComponents(daily ? [.hour, .minute] : [.year, .month, .day, .hour, .minute, .second], from: date)
-        components.timeZone = calendar.timeZone
+        if !daily { components.timeZone = calendar.timeZone }
         let request = UNNotificationRequest(identifier: identifier, content: content,
                                             trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: daily))
         try await center.add(request)

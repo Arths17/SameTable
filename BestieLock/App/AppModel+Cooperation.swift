@@ -137,7 +137,10 @@ extension AppModel {
             try await backend.changeCommitment(tableID: group, commitmentID: c.id, audience: audience, archived: archived)
         }
         guard owner == journal.owner, backend.userID == owner else { return false }
-        if ok { await refreshCooperation(group, force: true) }
+        if ok {
+            await refreshCooperation(group, force: true)
+            dailyReminder.reconcile(owner: journal.owner, hasCommitments: !commitments.isEmpty)
+        }
         return ok
     }
 

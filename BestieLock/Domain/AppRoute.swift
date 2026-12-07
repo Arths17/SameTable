@@ -1,6 +1,7 @@
 import Foundation
 
-nonisolated enum AppRoute: Equatable {
+nonisolated enum AppRoute: Equatable, Identifiable {
+    var id: String { url.absoluteString }
     case home, focus(Int), resume, friend(String), table(String)
     static func parse(_ url: URL) -> Self? {
         guard url.absoluteString.count <= 512, url.scheme?.lowercased() == "sametable", url.user == nil, url.password == nil,

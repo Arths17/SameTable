@@ -49,7 +49,10 @@ struct SettingsView: View {
             }
 
             #if DEBUG
-            Section { NavigationLink("Nib gallery") { NibGalleryView() } } header: { SectionLabel("Debug") }
+            Section {
+                NavigationLink("Nib gallery") { NibGalleryView() }
+                NavigationLink("Local cosmetic purchase lab") { CosmeticStoreView() }
+            } header: { SectionLabel("Debug") }
             #endif
             if !model.snapshot.blocked.isEmpty {
                 Section {

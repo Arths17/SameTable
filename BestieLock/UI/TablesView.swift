@@ -138,6 +138,9 @@ struct TablesView: View {
                     .buttonStyle(AmberButtonStyle())
             } else {
                 Text("Choose one thing to finish. Nib will keep your seat warm.").foregroundStyle(Theme.inkSoft)
+                if model.history.isEmpty {
+                    Text("Choose your time, focus at your own pace, then tell Nib how it went. Commitments you keep bring lasting pieces into your nook. Friends can join you whenever they're ready.").font(.footnote).foregroundStyle(Theme.inkSoft)
+                }
                 Button("Start focusing") { showSolo = true }.buttonStyle(AmberButtonStyle())
             }
             Button("Make this nook yours") { showNook = true }.buttonStyle(QuietButtonStyle())

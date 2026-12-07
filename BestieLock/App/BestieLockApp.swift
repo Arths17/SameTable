@@ -48,7 +48,7 @@ struct BestieLockApp: App {
 
     private static func makeBackend() -> BackendService {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-focusPreview") {
+        if ProcessInfo.processInfo.arguments.contains("-focusPreview") || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
             let backend = MockBackend()
             if ProcessInfo.processInfo.arguments.contains("-previewCooperation") { backend.seedCooperationPreview() }
             return backend

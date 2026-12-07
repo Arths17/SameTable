@@ -35,7 +35,7 @@ struct SignInView: View {
                 Text("SameTable").font(Theme.display).foregroundStyle(Theme.ink).padding(.top, Theme.Space.xxl)
                 Text("Lock in together.").font(Theme.hand(30, relativeTo: .title)).foregroundStyle(Theme.ink)
                 PencilLine(seed: "signin").stroke(Theme.amber, lineWidth: 2).frame(width: 160, height: 5)
-                Text("Pull up a chair with people you know, say what you'll finish, and tell each other how it went.")
+                Text("Choose one thing, make a little room to focus, and tell Nib how it went. Keep a private table with people you know, even when you study at different times.")
                     .font(Theme.body).foregroundStyle(Theme.inkSoft).padding(.bottom, Theme.Space.s)
 
                 if !model.guestAccess {
@@ -52,7 +52,7 @@ struct SignInView: View {
                         }
                     }
                     .buttonStyle(OutlineButtonStyle())
-                    Text("Your personal focus stays on this phone. You can add friends later.").font(.footnote).foregroundStyle(Theme.inkSoft)
+                    Text("Your personal focus stays on this phone. Core focus, commitments and standard nook rewards are free. You can add friends later.").font(.footnote).foregroundStyle(Theme.inkSoft)
                 }
 
                 Picker("", selection: $creating) {

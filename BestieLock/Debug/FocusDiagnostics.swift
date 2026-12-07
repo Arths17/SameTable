@@ -23,11 +23,17 @@ enum FocusDiagnostics {
         model.start()
         model.handle(url: AppRoute.friend("TBL-ABCD").url)
         assert(model.route == .friend("TBL-ABCD") && model.participation == nil, "An invitation only prefills review")
+        model.route = nil // The guest tab consumed navigation, then account setup replaces that tab.
+        assert(model.pendingReviewedLink == .friend("TBL-ABCD"), "Keep the review through account/profile setup")
         model.handle(url: AppRoute.focus(45).url)
+        assert(model.pendingReviewedLink == nil)
         assert(model.route == .focus(45) && model.participation == nil, "A shortcut cannot silently start focus or blocking")
         model.route = nil
         assert(model.startSolo(minutes: 25, goal: "Read", activity: .reading, lockMyself: true))
         assert(model.studyHidden, "Wait for setup dismissal before presenting the study cover")
+        model.pendingReviewedLink = .table("reviewed-table")
+        model.revealStudy()
+        assert(model.studyHidden && model.pendingReviewedLink == nil, "Close the outer linked-table review first")
         model.revealStudy()
         assert(!model.studyHidden)
         model.studyHidden = true

@@ -110,6 +110,13 @@ struct FocusReminderTests {
         daily.reconcile(owner: "a", hasCommitments: true)
         await settle()
         assert(!dailyCore.enabled && dailyDelivery.scheduled.isEmpty)
+        let originalZone = NSTimeZone.default
+        defer { NSTimeZone.default = originalZone }
+        NSTimeZone.default = TimeZone(identifier: "America/Chicago")!
+        let chosenHour = Calendar.current.component(.hour, from: daily.time)
+        NSTimeZone.default = TimeZone(identifier: "Asia/Tokyo")!
+        assert(Calendar.current.component(.hour, from: daily.time) == chosenHour, "Daily reminder follows the chosen local clock time when travelling")
+        NSTimeZone.default = originalZone
         let nextDaily = daily.session(hasCommitments: true, now: now)!
         assert(nextDaily.endsAt > now && nextDaily.endsAt.timeIntervalSince(now) <= 25 * 3600)
         assert(daily.session(hasCommitments: false) == nil)

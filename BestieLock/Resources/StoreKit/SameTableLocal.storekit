@@ -1,0 +1,77 @@
+{
+  "identifier": "SAMETABLE-LOCAL-ONLY",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "2.00",
+      "familyShareable": false,
+      "internalID": "deskset",
+      "localizations": [
+        {
+          "description": "Local testing only. Pricing and live products are not approved.",
+          "displayName": "TEST \u2014 Keepsake desk set",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.sametable.localtest.deskset",
+      "referenceName": "TEST \u2014 Keepsake desk set",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {},
+  "subscriptionGroups": [
+    {
+      "id": "SAMETABLE-LOCAL-COSMETICS",
+      "localizations": [],
+      "name": "TEST \u2014 SameTable cosmetics",
+      "subscriptions": [
+        {
+          "displayPrice": "1.00",
+          "familyShareable": false,
+          "internalID": "monthly",
+          "localizations": [
+            {
+              "description": "Local testing only. Pricing and live products are not approved.",
+              "displayName": "TEST \u2014 Monthly nook extras",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.sametable.localtest.monthly",
+          "referenceName": "TEST \u2014 Monthly nook extras",
+          "type": "RecurringSubscription",
+          "adHocOffers": [],
+          "codeOffers": [],
+          "groupNumber": 1,
+          "introductoryOffer": null,
+          "recurringSubscriptionPeriod": "P1M",
+          "subscriptionGroupID": "SAMETABLE-LOCAL-COSMETICS"
+        },
+        {
+          "displayPrice": "10.00",
+          "familyShareable": false,
+          "internalID": "annual",
+          "localizations": [
+            {
+              "description": "Local testing only. Pricing and live products are not approved.",
+              "displayName": "TEST \u2014 Annual nook extras",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.sametable.localtest.annual",
+          "referenceName": "TEST \u2014 Annual nook extras",
+          "type": "RecurringSubscription",
+          "adHocOffers": [],
+          "codeOffers": [],
+          "groupNumber": 1,
+          "introductoryOffer": null,
+          "recurringSubscriptionPeriod": "P1Y",
+          "subscriptionGroupID": "SAMETABLE-LOCAL-COSMETICS"
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 2,
+    "minor": 0
+  }
+}

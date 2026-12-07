@@ -5,6 +5,7 @@ struct PullUpChairView: View {
     let table: StudyTable?
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var minutes = 25
     @State private var activity = FocusActivity.study
     @State private var goal = ""
@@ -38,7 +39,7 @@ struct PullUpChairView: View {
                     }
                     if !joining {
                         SectionLabel("How long")
-                        HStack {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 1 : 4)) {
                             ForEach(TableRules.quickMinutes, id: \.self) { m in
                                 Button { minutes = m } label: {
                                     Text(TimeLabel.minutes(m)).font(.subheadline.weight(.semibold))

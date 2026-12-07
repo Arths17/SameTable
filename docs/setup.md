@@ -29,3 +29,6 @@ Shared room state is `groups/{g}/nook/main`; immutable `roomAwards` prove unique
 
 ## Optional local reminder
 `./tests/run-reminder-tests.sh` tests the reminder coordinator without OS prompts. The Settings opt-in uses UserNotifications locally and needs no push entitlement, APNs setup, Firebase change or paid service. Debug `-focusPreview` uses a no-delivery transport. Physical delivery checks are in docs/real-device-tests.md.
+
+## Local purchase testing (development only)
+Use the shared **SameTableLocalStore** scheme for the unsynced StoreKit configuration and mock backend. The normal **BestieLock** scheme retains the ordinary app build/archive path. Hosted native transaction tests and exact constraints are in [storekit-testing.md](storekit-testing.md). No App Store Connect products or live purchase capability is configured; pricing remains unapproved.

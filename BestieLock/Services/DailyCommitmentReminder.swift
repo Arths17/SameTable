@@ -5,16 +5,18 @@ import Observation
 @MainActor @Observable
 final class DailyCommitmentReminder {
     let service: FocusReminderService
-    private(set) var time: Date
+    private(set) var minutes: Int
+    var time: Date {
+        Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: .now) ?? .now
+    }
     init(service: FocusReminderService? = nil) {
         self.service = service ?? .daily()
-        let minutes = UserDefaults.standard.object(forKey: "focus.daily.minutes") as? Int ?? 18 * 60
-        time = Calendar.current.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: .now) ?? .now
+        minutes = min(1439, max(0, UserDefaults.standard.object(forKey: "focus.daily.minutes") as? Int ?? 18 * 60))
     }
     func setTime(_ date: Date, owner: String, hasCommitments: Bool) {
-        time = date
         let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-        UserDefaults.standard.set((parts.hour ?? 18) * 60 + (parts.minute ?? 0), forKey: "focus.daily.minutes")
+        minutes = (parts.hour ?? 18) * 60 + (parts.minute ?? 0)
+        UserDefaults.standard.set(minutes, forKey: "focus.daily.minutes")
         reconcile(owner: owner, hasCommitments: hasCommitments, force: true)
     }
     func session(hasCommitments: Bool, now: Date = .now) -> Participation? {

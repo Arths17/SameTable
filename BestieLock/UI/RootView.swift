@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @State private var focusCoverVisible = false
 
     var body: some View {
         Group {
@@ -18,8 +19,14 @@ struct RootView: View {
         .background(PaperBackground())
         .fullScreenCover(isPresented: Binding(
             get: { (model.signedIn || (!model.backend.signedIn && model.guestAccess)) && model.participation != nil && !model.studyHidden },
-            set: { if !$0 { model.studyHidden = true } })) { StudyingView() }
+            set: { if !$0 { model.studyHidden = true } }), onDismiss: { focusCoverVisible = false }) {
+                StudyingView().onAppear { focusCoverVisible = true }
+            }
         .overlay(alignment: .top) { ErrorBanner() }
+        .sheet(item: Binding(get: { model.signedIn && !model.needsUsername && !focusCoverVisible ? model.pendingReviewedLink : nil },
+                             set: { model.pendingReviewedLink = $0 }), onDismiss: { model.revealStudy() }) { route in
+            ReviewedLinkView(route: route)
+        }
     }
 }
 
@@ -90,6 +97,7 @@ struct MainTabs: View {
             NavigationStack { SettingsView() }
                 .tabItem { Label("Settings", systemImage: "gearshape") }.tag(2)
         }
+        .onAppear { if model.pendingReviewedLink != nil && !model.signedIn { selectedTab = 1 } }
         .onChange(of: model.route, initial: true) { _, route in
             guard let route else { return }
             model.route = nil
@@ -98,30 +106,39 @@ struct MainTabs: View {
             case .resume:
                 if model.participation != nil { model.studyHidden = false }
             case .home: break
+            case .friend, .table:
+                // Root owns the review so temporary profile/username screens cannot lose it.
+                if !model.signedIn { selectedTab = 1 }
             case .focus where model.participation != nil: model.studyHidden = false
-            default: linked = LinkedDestination(route: route)
+            case .focus: linked = LinkedDestination(route: route)
             }
         }
         .sheet(item: $linked, onDismiss: { model.revealStudy() }) { destination in
-            NavigationStack {
-                switch destination.route {
-                case .focus(let minutes): PullUpChairView(table: nil, initialMinutes: minutes)
-                case .friend(let code):
-                    if model.signedIn { FriendsView(invitationCode: code).toolbar { Button("Done") { linked = nil } } }
-                    else { SignInView().toolbar { Button("Cancel") { linked = nil } } }
+            if case .focus(let minutes) = destination.route { PullUpChairView(table: nil, initialMinutes: minutes).withErrorBanner() }
+        }
+    }
+}
+
+private struct ReviewedLinkView: View {
+    let route: AppRoute
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch route {
+                case .friend(let code): FriendsView(invitationCode: code)
                 case .table(let id):
-                    if !model.signedIn { SignInView().toolbar { Button("Cancel") { linked = nil } } }
-                    else if model.tables.contains(where: { $0.id == id }) { TableView(tableId: id).toolbar { Button("Done") { linked = nil } } }
+                    if model.tables.contains(where: { $0.id == id }) { TableView(tableId: id) }
                     else {
                         VStack(spacing: 16) {
                             Text("A private table").font(Theme.title)
                             Text("A link doesn't grant access. Ask your friend for a table invitation, then accept it on Home.")
-                            Button("Back to Home") { linked = nil }
+                            Button("Back to Home") { model.pendingReviewedLink = nil }
                         }.padding()
                     }
                 default: EmptyView()
                 }
-            }.withErrorBanner()
-        }
+            }.toolbar { Button("Done") { model.pendingReviewedLink = nil } }
+        }.withErrorBanner()
     }
 }

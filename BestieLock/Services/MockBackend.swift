@@ -156,7 +156,7 @@ final class MockBackend: BackendService {
     private func seed(name: String) {
         isSignedIn = true
         s.me = .init(id: "u-me", username: "", displayName: name)
-        s.inviteCode = "TBL-MOCK"
+        s.inviteCode = "TBL-MACK"
         s.friends = [Friend(profile: people["maya"]!, state: .accepted), Friend(profile: people["dev"]!, state: .accepted)]
         push()
     }
