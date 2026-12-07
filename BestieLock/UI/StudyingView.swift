@@ -144,7 +144,7 @@ struct CheckOutForm: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
                 Text(model.now >= p.endsAt ? "Time. Did you finish it?" : "Before you go: did you finish it?").font(Theme.display).foregroundStyle(Theme.ink)
-                HStack { Spacer(); NibView(mood: outcome == .done ? .happy : outcome == .partly ? .shrug : outcome == .no ? .sigh : .idle, cover: NibPalette.index(for: model.me?.id ?? ""), size: 96); Spacer() }
+                HStack { Spacer(); NibView(mood: outcome == .done ? .happy : outcome == .partly ? .shrug : .idle, cover: NibPalette.index(for: model.me?.id ?? ""), size: 96); Spacer() }
                 GoalCard(title: "You said", text: p.goal, seed: p.sessionId)
                 ForEach([Outcome.done, .partly, .no], id: \.self) { o in
                     Button { outcome = o } label: {

@@ -49,6 +49,8 @@ nonisolated struct FocusState: Codable, Equatable, Sendable {
     var cooperationOutbox: [CooperationMutation]? = nil
     var personalStyle: NookStyle? = nil
     var personalUnlocked: Set<NookReward>? = nil
+    var personalFinishedTotal: Int? = nil
+    var reflection: FocusReflection? = nil
 
     var unlockedNookRewards: Set<NookReward> {
         Set(NookReward.allCases.filter { $0.threshold <= completedGoals }).union(personalUnlocked ?? [])
@@ -86,22 +88,55 @@ nonisolated struct FocusState: Codable, Equatable, Sendable {
     mutating func finish(_ outcome: Outcome, note: String, at date: Date) throws {
         guard let p = active, outcome != .pending else { throw FocusStateError.invalidSession }
         let previousRewards = unlockedNookRewards
+        let previousTotal = completedGoals
         var look = nookStyle
-        if !history.contains(where: { $0.id == p.sessionId }) {
+        let isNew = !history.contains(where: { $0.id == p.sessionId })
+        if isNew {
             history.insert(FocusRecord(session: p, outcome: outcome, note: String(note.prefix(TableRules.noteMax)),
                                        completedAt: date, pendingUpload: !p.isSolo || p.commitmentGroupID != nil), at: 0)
         }
+        personalFinishedTotal = previousTotal + (isNew && outcome == .done ? 1 : 0)
         personalUnlocked = unlockedNookRewards
+        if isNew {
+            reflection = FocusReflection(id: p.sessionId, outcome: outcome, minutes: p.elapsedMinutes(at: date),
+                arrivals: (reflection?.arrivals ?? []).union(unlockedNookRewards.subtracting(previousRewards)))
+        }
         look.welcomeNewFurniture(from: previousRewards, to: unlockedNookRewards)
         personalStyle = look
         active = nil
     }
 
     /// Permanent personal nook progress; missing a day never takes a decoration away.
-    var completedGoals: Int { history.filter { $0.outcome == .done }.count }
+    var completedGoals: Int {
+        // Older versions retained the wardrobe when history was cleared, but not its total.
+        // Carry forward at least the highest proven milestone rather than restarting the journey.
+        max(history.filter { $0.outcome == .done }.count, personalFinishedTotal ?? 0,
+            (personalUnlocked ?? []).map(\.threshold).max() ?? 0)
+    }
     var nookLevel: Int {
         let n = completedGoals
         return n >= 30 ? 4 : n >= 14 ? 3 : n >= 7 ? 2 : n >= 3 ? 1 : 0
+    }
+}
+
+nonisolated struct FocusReflection: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var outcome: Outcome
+    var minutes: Int
+    var arrivals: Set<NookReward>
+    var title: String {
+        switch outcome {
+        case .done: "One thing, finished."
+        case .partly: "A little further along."
+        default: "Your place is still here."
+        }
+    }
+    var message: String {
+        switch outcome {
+        case .done: "Nib saved a page for this one. What you finish leaves a little trace in your nook."
+        case .partly: "You made room to try. Come back to the next small piece when you're ready."
+        default: "A pause never takes anything away. Your room and everything you've earned stay yours."
+        }
     }
 }
 

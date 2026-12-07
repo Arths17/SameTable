@@ -29,13 +29,18 @@ struct NibView: View {
     var accessory: NibAccessory = .none
     var staticArtwork = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var visible = false
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || staticArtwork)) { tl in
-            let t = (reduceMotion || staticArtwork) ? 0 : tl.date.timeIntervalSinceReferenceDate
+        let resting = reduceMotion || staticArtwork || scenePhase != .active || !visible
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: resting)) { tl in
+            let t = resting ? 1 : tl.date.timeIntervalSinceReferenceDate
             Canvas { ctx, sz in Self.draw(&ctx, sz, mood, NibPalette.covers[cover % NibPalette.covers.count], t, pencil, accessory) }
         }
         .frame(width: size, height: size * 1.25)
+        .onAppear { visible = true }
+        .onDisappear { visible = false }
         .accessibilityHidden(true)
     }
 
@@ -259,6 +264,7 @@ struct NookScene: View {
     var arrived = true
     var label: String
     var style: NookStyle? = nil
+    var staticArtwork = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func level(forDays d: Int) -> Int { d >= 30 ? 4 : d >= 14 ? 3 : d >= 7 ? 2 : d >= 3 ? 1 : 0 }
@@ -305,7 +311,7 @@ struct NookScene: View {
         let y0 = L.surfaceTop - 84 * u
         let isMe = s.id == highlight
         if s.present {
-            NibView(mood: s.mood, cover: s.cover, size: size, pencil: s.pencil, accessory: style?.accessory ?? .none)
+            NibView(mood: s.mood, cover: s.cover, size: size, pencil: s.pencil, accessory: style?.accessory ?? .none, staticArtwork: staticArtwork || compact)
                 .position(x: L.cx(i), y: y0 + size * 1.25 / 2)
                 .offset(x: isMe && !arrived && !reduceMotion ? -L.W * 0.7 : 0)
                 .opacity(isMe && !arrived && reduceMotion ? 0 : 1)

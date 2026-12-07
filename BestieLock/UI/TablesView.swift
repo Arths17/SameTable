@@ -36,6 +36,10 @@ struct TablesView: View {
                 personalFocus
                 commitmentShelf
                 SectionLabel("With friends")
+                if !model.cooperationProblems.isEmpty {
+                    Label("Shared updates aren't available. Your saved work and solo focus are still here.", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.footnote).foregroundStyle(Theme.inkSoft)
+                }
                 ForEach(model.tableInvites) { t in
                     VStack(alignment: .leading, spacing: Theme.Space.s) {
                         Text("\(t.members.first?.displayName ?? "Someone") saved you a seat at “\(t.name)”").font(Theme.headline).foregroundStyle(Theme.ink)
@@ -110,13 +114,17 @@ struct TablesView: View {
             SectionLabel("Promises you're keeping")
             ForEach(model.commitments.prefix(3)) { commitment in
                 let progress = model.progress(for: commitment)
+                Button { showCommitments = true } label: {
                 HStack(alignment: .top) {
                     Image(systemName: progress >= commitment.target ? "checkmark.circle" : "bookmark")
                     VStack(alignment: .leading, spacing: Theme.Space.xs) {
                         Text(commitment.title).font(Theme.headline)
                         Text("\(progress)/\(commitment.target) goals \(commitment.isShared ? SharedPeriod.label(commitment.cadence) : commitment.periodLabel)").font(.footnote).foregroundStyle(Theme.inkSoft)
                     }
-                }.foregroundStyle(Theme.ink).accessibilityElement(children: .combine)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true)
+                }.foregroundStyle(Theme.ink).frame(minHeight: Theme.minTap).contentShape(Rectangle()).accessibilityElement(children: .combine)
+                }.buttonStyle(.plain).accessibilityHint("Open your commitments to focus or check in")
             }
             Button(model.commitments.isEmpty ? "Make a commitment" : "Your commitments") { showCommitments = true }
                 .buttonStyle(QuietButtonStyle())
@@ -127,11 +135,6 @@ struct TablesView: View {
     private var personalFocus: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             Text("A little room for what matters.").font(Theme.hand(30, relativeTo: .title)).foregroundStyle(Theme.ink)
-            NookScene(level: model.journal.state.nookLevel, seats: [
-                NookSeatInfo(id: "personal", name: "You", goal: model.participation?.goal,
-                             mood: model.participation == nil ? .idle : .focused, cover: 0,
-                             present: true, pencil: model.participation != nil)
-            ], compact: true, lampOn: model.participation != nil, label: "Your personal nook. \(model.journal.state.completedGoals) goals finished.", style: model.journal.state.nookStyle)
             if let p = model.participation {
                 Text(p.goal).font(Theme.headline).foregroundStyle(Theme.ink)
                 Button(model.phase == .needsCheckOut ? "Tell Nib how it went" : "Back to focusing") { model.studyHidden = false }
@@ -142,6 +145,15 @@ struct TablesView: View {
                     Text("Choose your time, focus at your own pace, then tell Nib how it went. Commitments you keep bring lasting pieces into your nook. Friends can join you whenever they're ready.").font(.footnote).foregroundStyle(Theme.inkSoft)
                 }
                 Button("Start focusing") { showSolo = true }.buttonStyle(AmberButtonStyle())
+            }
+            NookScene(level: model.journal.state.nookLevel, seats: [
+                NookSeatInfo(id: "personal", name: "You", goal: model.participation?.goal,
+                             mood: model.participation == nil ? .idle : .focused, cover: 0,
+                             present: true, pencil: model.participation != nil)
+            ], compact: true, lampOn: model.participation != nil, label: "Your personal nook. \(model.journal.state.completedGoals) goals finished.", style: model.journal.state.nookStyle)
+            if model.participation == nil {
+                if let reflection = model.journal.state.reflection { FocusReflectionView(reflection: reflection) { showNook = true } }
+                NookJourneyView(contributions: model.journal.state.completedGoals, unlocked: model.journal.state.unlockedNookRewards)
             }
             Button("Make this nook yours") { showNook = true }.buttonStyle(QuietButtonStyle())
             Button("Your focus history (\(model.history.count))") { showHistory = true }.buttonStyle(QuietButtonStyle())

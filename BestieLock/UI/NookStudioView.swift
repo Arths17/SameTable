@@ -6,6 +6,11 @@ struct NookStudioView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var style = NookStyle()
     private var unlocked: Set<NookReward> { model.unlockedNookRewards(group: groupID) }
+    private var contributions: Int {
+        guard let groupID else { return model.journal.state.completedGoals }
+        let progress = model.cooperation(groupID).nook
+        return max(progress?.keptPromises ?? 0, progress?.legacyDays ?? 0)
+    }
     private var title: String { groupID.flatMap { model.table($0)?.name } ?? "Your nook" }
 
     var body: some View {
@@ -17,6 +22,7 @@ struct NookStudioView: View {
                               compact: true, label: "Room preview. \(style.theme.label). \(style.decorations.count) decorations. Nib wearing \(style.accessory.rawValue).", style: style)
                     Text(groupID == nil ? "A little place of your own. Furniture arrives as you finish goals, and every earned piece stays." : "A place you've kept together. Each person keeping a promise earns one contribution per period. Earlier study milestones are honored too. No lost progress, no rankings.")
                         .font(Theme.hand(25, relativeTo: .title2)).foregroundStyle(Theme.ink)
+                    NookJourneyView(contributions: contributions, unlocked: unlocked, shared: groupID != nil)
                     SectionLabel("The room")
                     Picker("Room theme", selection: $style.theme) {
                         ForEach(NookRoomTheme.allCases.filter { $0 == .library || unlocked.contains(NookReward(rawValue: $0.rawValue) ?? .garden) }, id: \.self) {
@@ -46,7 +52,7 @@ struct NookStudioView: View {
                         Text("\(kept) kept-promise contributions. Anyone at this private table can arrange the room. The latest accepted layout is shared; earned pieces never disappear. Offline layouts are saved here until accepted.")
                             .font(.footnote).foregroundStyle(Theme.inkSoft)
                     }
-                    SectionLabel("Things on their way")
+                    SectionLabel("Your keepsakes")
                     ForEach(NookReward.allCases, id: \.self) { reward in
                         VStack(alignment: .leading, spacing: Theme.Space.xs) {
                             Label(reward.label, systemImage: unlocked.contains(reward) ? "checkmark.circle" : "lock")

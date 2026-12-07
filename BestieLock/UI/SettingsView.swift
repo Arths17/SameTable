@@ -74,6 +74,8 @@ struct SettingsView: View {
                     Text("Your focus history lives on this phone. Sign in on the Friends tab for private tables.")
                     Button("Clear personal focus history", role: .destructive) {
                         do { try model.journal.update {
+                            $0.personalFinishedTotal = $0.completedGoals
+                            $0.reflection = nil
                             $0.personalUnlocked = $0.unlockedNookRewards
                             $0.personalStyle = $0.nookStyle
                             $0.history.removeAll()

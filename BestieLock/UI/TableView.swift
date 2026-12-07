@@ -39,6 +39,7 @@ struct TableView: View {
                 NookScene(level: model.nookLevel(t), seats: model.nookSeats(t), lampOn: live != nil, label: model.nookLabel(t), style: model.nookStyle(for: t))
                 let kept = model.cooperation(t.id).nook?.keptPromises ?? 0
                 Text("\(kept) promises kept together. Everything earned stays.").font(Theme.hand(24)).foregroundStyle(Theme.ink)
+                NookJourneyView(contributions: max(kept, model.cooperation(t.id).nook?.legacyDays ?? 0), unlocked: model.unlockedNookRewards(group: t.id), shared: true)
                 Button("Arrange the shared nook") { showNook = true }.buttonStyle(QuietButtonStyle())
                 if let live {
                     TimelineView(.periodic(from: .now, by: 30)) { ctx in

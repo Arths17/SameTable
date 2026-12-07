@@ -39,8 +39,14 @@
 - Explicit remaining launch gates: physical-device results, distribution entitlement, historical data deletion/retention, support/legal/moderation ownership, final assets/privacy answers and approved rules activation. Pricing/live commerce and publication require separate approval.
 - $50 remains a post-release marketing planning allocation only. No campaign, deployment, App Store submission, live purchases or spending performed.
 
+## 7. Product refinement and commercial readiness — in progress
+- Implemented the accomplishment-to-nook loop: durable saved-session reflections, named furniture arrivals, gentle pause copy, and a shared next-keepsake vocabulary across Home, personal rooms and tables.
+- Permanent personal totals survive clearing private history; older cleared journals carry forward their highest proven reward. Start/Resume now precedes the room illustration, commitment rows open their actions, and unavailable shared updates have a truthful cached-work state.
+- Compact room thumbnails are static; animated Nib rests offscreen/background and honors Reduce Motion. No new currency, punitive streak, scarcity or Firestore operations.
+- Next commercially meaningful priorities: privacy-first room/weekly postcards, verified entitlement lifecycle hardening and a concise evidence-based business strategy. Core value remains free. Historical deletion, moderation ownership, hosted support/legal pages, real-device acceptance and production configuration remain explicit release work.
+
 ## Current work
-Native integration, the local StoreKit foundation and launch-preparation drafts are recorded. Release verification and owner decisions remain explicit feature-specific gates; they do not prevent independent source development. Standard progression/core features stay free. Historical deletion cleanup and final accessibility/device acceptance remain launch work, not completed claims. No deployment, publication or spending is authorized.
+Refine the existing loop rather than expand feature count. Prioritize first-session value, meaningful returns while friends are offline, deliberate privacy-conscious sharing and trustworthy monetization. Evaluate work against enjoyment, retention, organic growth, differentiation, customer value and effort. No deployment, publication, live purchases or spending is authorized; the $50 marketing allocation remains reserved for after release.
 
 ## Verification record
 See docs/verification.md for commands, results and remaining manual checks. Routine commits and verified pushes to Arths17/SameTable are authorized. No rules deployment, paid services or publishing authorized. Preserve history and remote-locking; no force-pushes or branch deletions.

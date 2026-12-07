@@ -14,9 +14,20 @@ struct BestieLockApp: App {
         let blocking: BlockingService = Self.makeBlocking()
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-focusPreview") {
-            let journal = FocusJournal(directory: URL.applicationSupportDirectory.appending(path: "FocusPreview"))
+            let previewFolder = ProcessInfo.processInfo.arguments.contains("-previewArrival") ? "ArrivalPreview" : "FocusPreview"
+            let journal = FocusJournal(directory: URL.applicationSupportDirectory.appending(path: previewFolder))
             let preview = AppModel(backend: backend, blocking: blocking, journal: journal)
             preview.guestAccess = true
+            if ProcessInfo.processInfo.arguments.contains("-previewArrival"), preview.history.isEmpty {
+                try? journal.update { state in
+                    for index in 0..<3 {
+                        let start = Date.now.addingTimeInterval(Double(-3 + index) * 1800)
+                        try state.begin(Participation(tableId: "", tableName: "Your nook", sessionId: "arrival-\(index)", goal: "Make a little room to read",
+                            joinedAt: start, startedAt: start, plannedMinutes: 25, lockedMyself: false, activity: .reading))
+                        try state.finish(.done, note: "", at: start.addingTimeInterval(1500))
+                    }
+                }
+            }
             if ProcessInfo.processInfo.arguments.contains("-previewSession"), preview.participation == nil {
                 _ = preview.startSolo(minutes: 25, goal: "Finish chapter three", activity: .reading, lockMyself: false)
                 preview.revealStudy()

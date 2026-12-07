@@ -75,3 +75,15 @@ nonisolated struct NookProgress: Codable, Equatable, Sendable {
     var updatedAt: Date = .distantPast
     var unlocked: Set<NookReward> { Set(NookReward.allCases.filter { $0.threshold <= max(keptPromises, legacyDays) }) }
 }
+
+/// A destination on a shelf, not a spendable currency or a streak.
+nonisolated struct NookJourney: Equatable {
+    let contributions: Int
+    let unlocked: Set<NookReward>
+    var next: [NookReward] {
+        let waiting = NookReward.allCases.filter { !unlocked.contains($0) }
+        guard let threshold = waiting.map(\.threshold).min() else { return [] }
+        return waiting.filter { $0.threshold == threshold }
+    }
+    var remaining: Int { max(0, (next.first?.threshold ?? contributions) - contributions) }
+}
