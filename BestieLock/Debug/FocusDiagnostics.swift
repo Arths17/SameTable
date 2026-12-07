@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import SwiftUI
 
 /// Simulator integration checks against the actual observable controller and persistence.
 /// Launch with -focusPreview -runFocusChecks; Firebase is never initialized in this mode.
@@ -168,6 +169,19 @@ enum FocusDiagnostics {
         } catch { fatalError("Shared accountability integration failed: \(error)") }
         model.signOut()
         assert(reminderDelivery.scheduled.isEmpty)
+        let postcard = NookPostcard.make(style: NookStyle(theme: .garden, decorations: [.rug, .fern, .bookshelf], accessory: .scarf), personalWeek: nil)
+        let renderer = ImageRenderer(content: NookPostcardArt(postcard: postcard))
+        renderer.scale = 3
+        let exported = renderer.uiImage!
+        assert(exported.size.width * exported.scale == 1080 && exported.size.height > 400, "Render a readable export from sanitized art, never a screen capture")
+        try! exported.pngData()!.write(to: URL.applicationSupportDirectory.appending(path: "postcard-check.png"))
+        for dark in [false, true] {
+            let brand = ImageRenderer(content: BrandArtwork(dark: dark))
+            brand.scale = 1; brand.isOpaque = true
+            let icon = brand.uiImage!
+            assert(icon.size.width == 1024 && icon.size.height == 1024)
+            try! icon.pngData()!.write(to: URL.applicationSupportDirectory.appending(path: dark ? "app-icon-dark.png" : "app-icon-light.png"))
+        }
         let result = "PASS: controller overlap, early release, recovery, idempotent finish, table start/check-out snapshots, host closure isolation, account partitioning, personal commitments, offline queue and persistent retry cap, shared creation/enrollment/solo linkage/asynchronous check-ins/replay, permanent shared awards and offline room arrangement, opt-in reminder lifecycle and sheet handoff\n"
         try! result.write(to: URL.applicationSupportDirectory.appending(path: "focus-checks.txt"), atomically: true, encoding: .utf8)
     }

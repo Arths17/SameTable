@@ -3,6 +3,7 @@ import SwiftUI
 struct FocusHistoryView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var showPostcard = false
 
     var body: some View {
         NavigationStack {
@@ -13,6 +14,8 @@ struct FocusHistoryView: View {
                     Text("\(week.finished) goals finished · \(week.partly) partway there").font(Theme.headline).foregroundStyle(Theme.ink)
                     Text("You made room for \(TimeLabel.minutes(week.minutes)) across \(week.sessions) sessions this week. Every honest check-out counts as showing up.")
                         .font(.subheadline).foregroundStyle(Theme.inkSoft)
+                    Button { showPostcard = true } label: { Label("Make a weekly postcard", systemImage: "square.and.arrow.up") }
+                        .buttonStyle(QuietButtonStyle())
                     PencilLine(seed: "personalweek").stroke(Theme.rule, lineWidth: 1).frame(height: 5)
                     Text("Real work, little by little.").font(Theme.hand(30, relativeTo: .title)).foregroundStyle(Theme.ink)
                     Text("\(model.journal.state.completedGoals) goals finished · \(model.history.reduce(0) { $0 + $1.minutes }) minutes focused")
@@ -41,6 +44,10 @@ struct FocusHistoryView: View {
             .background(PaperBackground(lamp: 0.2))
             .navigationTitle("Your focus history").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
+            .sheet(isPresented: $showPostcard) {
+                let week = FocusWeekSummary.make(history: model.history, at: model.now)
+                NookPostcardView(style: model.journal.state.nookStyle, personalWeek: PostcardWeek(finished: week.finished, minutes: week.minutes))
+            }
         }
     }
 }

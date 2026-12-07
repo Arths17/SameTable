@@ -106,9 +106,9 @@
           ],
         },
       ],
-    }, {
-      "kind": "folder", "path": "SameTableStoreTests", "target-membership": [ "SameTableStoreTests" ]
-    }, {
+    },
+    { "kind": "folder", "path": "SameTableStoreTests", "target-membership": [ "SameTableStoreTests" ] },
+    {
       "kind": "folder",
       "path": "SameTableWidgets",
       "target-membership": [
@@ -187,6 +187,7 @@
         },
       ],
       "build-settings": {
+        "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
         "CODE_SIGN_ENTITLEMENTS": "BestieLock/BestieLock.entitlements",
         "CODE_SIGN_STYLE": "Automatic",
         "CURRENT_PROJECT_VERSION": "1",
@@ -343,22 +344,28 @@
       "id": "AA0000000000000000000500",
       "product": "Products/SameTableStoreTests.xctest",
       "product-type": "bundle.unit-test",
-      "dependencies": [ "BestieLock" ],
-      "build-phases": [ "compile-sources", "frameworks", "resources" ],
+      "dependencies": [
+        "BestieLock",
+      ],
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources",
+      ],
       "build-settings": {
         "BUNDLE_LOADER": "$(TEST_HOST)",
-        "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/BestieLock.app/BestieLock",
-        "TEST_TARGET_NAME": "BestieLock",
+        "ENABLE_TESTING_SEARCH_PATHS": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
+        "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
         "PRODUCT_BUNDLE_IDENTIFIER": "com.atharvranjan.offlimits.storetests",
         "PRODUCT_NAME": "$(TARGET_NAME)",
-        "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
         "SDKROOT": "iphoneos",
         "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
         "SWIFT_VERSION": "5.0",
-        "ENABLE_TESTING_SEARCH_PATHS": "YES",
-        "TARGETED_DEVICE_FAMILY": "1,2"
-      }
+        "TARGETED_DEVICE_FAMILY": "1,2",
+        "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/BestieLock.app/BestieLock",
+        "TEST_TARGET_NAME": "BestieLock",
+      },
     }, {
       "name": "SameTableWidgets",
       "id": "AA0000000000000000000400",

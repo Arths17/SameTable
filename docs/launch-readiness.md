@@ -11,7 +11,7 @@ This is a readiness record, not a statement that SameTable can ship. The $50 mar
 | Widgets / activities / notifications | Extension builds and sanitized projection/race tests | Signed physical installation, system surfaces, privacy settings, permission, Focus modes, expiry and account-switch checks |
 | StoreKit | Debug-only unsynced local configuration | Final benefits/pricing approval and separate production implementation/testing; no live products configured |
 | Accessibility | Native controls, semantic type, static system-surface art, adaptive composer/friend layouts | VoiceOver, largest type, Bold Text, contrast, Switch Control, Reduce Motion, light/dark and smallest supported screens on device |
-| Branding / listing | Metadata and screenshot strategy drafted | Final icon/assets, release screenshots, support/legal URLs and owner review |
+| Branding / listing | Metadata, screenshot strategy and original light/dark Nib icon assets prepared; postcards render locally | Owner review, small/tinted device checks, final release screenshots and support/legal URLs |
 | Safety / operations | Age screen, private groups, block/report | Real support address, named report reviewer and response cadence; region/age/legal review |
 | Deletion / privacy | In-app account initiation + local journal removal | Historical/shared authored data and permanent award identifiers remain unresolved; prove full approved deletion/retention behavior before submission |
 

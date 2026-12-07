@@ -5,6 +5,7 @@ struct NookStudioView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var style = NookStyle()
+    @State private var showPostcard = false
     private var unlocked: Set<NookReward> { model.unlockedNookRewards(group: groupID) }
     private var contributions: Int {
         guard let groupID else { return model.journal.state.completedGoals }
@@ -52,6 +53,8 @@ struct NookStudioView: View {
                         Text("\(kept) kept-promise contributions. Anyone at this private table can arrange the room. The latest accepted layout is shared; earned pieces never disappear. Offline layouts are saved here until accepted.")
                             .font(.footnote).foregroundStyle(Theme.inkSoft)
                     }
+                    Button { showPostcard = true } label: { Label("Make a room postcard", systemImage: "square.and.arrow.up") }
+                        .buttonStyle(QuietButtonStyle())
                     SectionLabel("Your keepsakes")
                     ForEach(NookReward.allCases, id: \.self) { reward in
                         VStack(alignment: .leading, spacing: Theme.Space.xs) {
@@ -71,6 +74,10 @@ struct NookStudioView: View {
             .onAppear {
                 if let groupID, let table = model.table(groupID) { style = model.nookStyle(for: table) }
                 else { style = model.journal.state.nookStyle }
+            }
+            .sheet(isPresented: $showPostcard) {
+                let week = FocusWeekSummary.make(history: model.history, at: model.now)
+                NookPostcardView(style: style, personalWeek: groupID == nil ? PostcardWeek(finished: week.finished, minutes: week.minutes) : nil)
             }
             .withErrorBanner()
         }
