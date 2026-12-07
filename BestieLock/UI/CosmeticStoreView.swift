@@ -3,8 +3,8 @@ import SwiftUI
 import StoreKit
 
 struct CosmeticStoreView: View {
-    @State private var store = CosmeticStore()
-    @Environment(\.scenePhase) private var scenePhase
+    @Environment(AppModel.self) private var model
+    private var store: CosmeticStore { model.commerce }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Space.l) {
@@ -30,11 +30,11 @@ struct CosmeticStoreView: View {
                     Text("Open the SameTableLocalStore scheme in Xcode to run this lab. Purchase APIs are disabled in this launch.").font(.footnote)
                 }
                 if store.busy { ProgressView().accessibilityLabel("Loading local test purchases") }
+                if let status = store.statusMessage { Text(status).font(.footnote).accessibilityAddTraits(.updatesFrequently) }
                 if let message = store.message { Text(message).font(.footnote).accessibilityAddTraits(.updatesFrequently) }
             }.padding(Theme.Space.xl)
         }.background(PaperBackground()).navigationTitle("Cosmetic lab")
             .task { await store.start() }
-            .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await store.refresh() } } }
     }
     private func terms(_ product: Product) -> String {
         switch product.id {

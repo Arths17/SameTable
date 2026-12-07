@@ -9,11 +9,11 @@ This is a readiness record, not a statement that SameTable can ship. The $50 mar
 | Private accountability / rooms | Native builds and 59 emulator rules tests | Explicit approval to deploy reviewed rules/indexes, then staging-device acceptance; never loosen rules to avoid a deployment gate |
 | Blocking | App/three extensions compile, simulator is mock | Physical checklist and Family Controls distribution approval for exact bundle IDs; independent native features continue |
 | Widgets / activities / notifications | Extension builds and sanitized projection/race tests | Signed physical installation, system surfaces, privacy settings, permission, Focus modes, expiry and account-switch checks |
-| StoreKit | Debug-only unsynced local configuration | Final benefits/pricing approval and separate production implementation/testing; no live products configured |
+| StoreKit | Local configuration, deadline/grace policy and three hosted lifecycle/adverse-path tests | Final benefits/pricing approval and separate production implementation/testing; no live products configured |
 | Accessibility | Native controls, semantic type, static system-surface art, adaptive composer/friend layouts | VoiceOver, largest type, Bold Text, contrast, Switch Control, Reduce Motion, light/dark and smallest supported screens on device |
 | Branding / listing | Metadata, screenshot strategy and original light/dark Nib icon assets prepared; postcards render locally | Owner review, small/tinted device checks, final release screenshots and support/legal URLs |
 | Safety / operations | Age screen, private groups, block/report | Real support address, named report reviewer and response cadence; region/age/legal review |
-| Deletion / privacy | In-app account initiation + local journal removal | Historical/shared authored data and permanent award identifiers remain unresolved; prove full approved deletion/retention behavior before submission |
+| Deletion / privacy | In-app account initiation + local journal removal | Historical/shared authored data and permanent award identifiers remain unresolved; a trusted cleanup/discovery path must cover departed groups and interrupted deletion before submission |
 
 ## Screenshot strategy
 Capture real UI from the candidate release, with fictional consenting people and goals. No private production data, fake reviews, payment claims, rankings or unverified blocking screenshots. Use the established paper/ink palette and bundled Caveat for short captions; do not redesign screens for marketing.

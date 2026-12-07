@@ -20,6 +20,7 @@ import Foundation
         let roomOnly = NookPostcard.make(style: NookStyle(decorations: [.fern]), personalWeek: privateWeek)
         let publicObject = try JSONSerialization.jsonObject(with: JSONEncoder().encode(roomOnly)) as! [String: Any]
         assert(Set(publicObject.keys) == ["style"], "Room postcards must omit activity by default")
+        assert(Set((publicObject["style"] as! [String: Any]).keys) == ["theme", "decorations", "accessory"], "Nested room styles must not gain private metadata")
         let optedIn = NookPostcard.make(style: NookStyle(), personalWeek: privateWeek, includePersonalProgress: true)
         let sharedRoom = NookPostcard.make(style: NookStyle(), personalWeek: nil, includePersonalProgress: true)
         assert(optedIn.week == privateWeek && sharedRoom.week == nil)

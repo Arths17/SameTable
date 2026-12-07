@@ -34,6 +34,12 @@ struct NookPostcardView: View {
     @State private var preview: Image?
     @State private var failed = false
     private var snapshot: NookPostcard { .make(style: style, personalWeek: personalWeek, includePersonalProgress: includePersonalProgress) }
+    private var previewDescription: String {
+        let pieces = NookReward.allCases.filter { style.rewards.contains($0) }.map(\.label).joined(separator: ", ")
+        let room = "SameTable postcard. \(style.theme.label). \(pieces). "
+        if let week = snapshot.week { return room + "Your own week: \(week.finished) goals finished, \(TimeLabel.minutes(week.minutes)) focused." }
+        return room + "Room art only. No activity totals."
+    }
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -49,7 +55,7 @@ struct NookPostcardView: View {
                     if let preview {
                         preview.resizable().scaledToFit()
                             .clipShape(RoundedRectangle(cornerRadius: 12))
-                            .accessibilityLabel(includePersonalProgress ? "Postcard with your room and your own weekly totals" : "Postcard with your room and no activity totals")
+                            .accessibilityLabel(previewDescription)
                         ShareLink(item: preview, preview: SharePreview("A little room for what matters", image: preview)) {
                             Label("Share this postcard", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
                         }.buttonStyle(AmberButtonStyle())

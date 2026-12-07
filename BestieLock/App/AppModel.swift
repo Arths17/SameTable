@@ -10,6 +10,9 @@ final class AppModel {
     private(set) var authorization: BlockingAuthorization
     /// Shown as a banner. Cleared by the UI.
     var errorText: String?
+    #if DEBUG
+    let commerce = CosmeticStore()
+    #endif
     let journal: FocusJournal
     let surfaces = FocusSurfaceService()
     let dailyReminder = DailyCommitmentReminder()
@@ -65,9 +68,14 @@ final class AppModel {
         catch { errorText = "Couldn't read your focus history. It has been kept on disk. Try reopening SameTable." }
     }
 
+    isolated deinit { ticker?.cancel() }
+
     func start() {
         guard !started else { return }
         started = true
+        #if DEBUG
+        if CosmeticStore.testingEnabled && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { Task { await commerce.start() } }
+        #endif
         backend.start { [weak self] snap in
             guard let self else { return }
             let owner = snap.me?.id ?? (snap.signedIn ? self.journal.owner : "guest")
@@ -97,7 +105,8 @@ final class AppModel {
         ticker = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                self?.tick()
+                guard let self else { return }
+                self.tick()
             }
         }
     }
@@ -471,6 +480,9 @@ final class AppModel {
     }
 
     func refreshAuthorizationOnForeground() {
+        #if DEBUG
+        if CosmeticStore.testingEnabled && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil { Task { await commerce.reconcileOnForeground() } }
+        #endif
         now = .now
         let revoked = blocking.refreshAuthorization()
         authorization = blocking.authorization
