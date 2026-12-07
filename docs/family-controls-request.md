@@ -25,3 +25,6 @@ SameTable helps people accomplish real-life goals independently and with invited
 - Verify the archive's actual entitlements before TestFlight/App Review. Approval does not prove blocking works; a successful simulator/unsigned build proves neither.
 
 No request, paid enrollment, submission, archive upload or publication has been performed by the agent.
+
+## Widget addition
+`com.atharvranjan.offlimits.widgets` is the separate WidgetKit/Live Activity extension. It uses the existing App Group and contains no Family Controls entitlement or remote restriction capability. Sign its App Group access for device tests; it does not replace the app/Monitor/Shield/ShieldAction distribution requests listed above. All physical-device checks remain pending.

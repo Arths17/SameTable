@@ -33,8 +33,14 @@
 - Product refinements: clearer first-session and asynchronous invitation copy, adaptive large-text duration/friend controls, daily reminders follow local clock time when travelling and reconcile immediately after commitment changes.
 - Gates: Foundation entitlement policy and actual hosted StoreKit purchase/refund/recovery tests. Forced expiration is checked after explicit Restore; automatic expiration, cancellation/pending and billing-state UI remain manual checks. See docs/storekit-testing.md.
 
+## 6. Launch preparation — draft packet prepared
+- App Store name/subtitle/description/keywords/review-note drafts and a six-scene screenshot strategy based on real shipping UI; no unverified blocking or premium claims.
+- Production readiness, privacy/deletion inventory, crash/offline recovery, Spark quota/rollout plan and Family Controls/device instructions consolidated in docs/launch-readiness.md.
+- Explicit remaining launch gates: physical-device results, distribution entitlement, historical data deletion/retention, support/legal/moderation ownership, final assets/privacy answers and approved rules activation. Pricing/live commerce and publication require separate approval.
+- $50 remains a post-release marketing planning allocation only. No campaign, deployment, App Store submission, live purchases or spending performed.
+
 ## Current work
-Phase 4 native integration and the Phase 5 local StoreKit foundation are implemented. Physical system-surface/notification/blocking checks, production commerce decisions and Firestore activation remain separate gates. Continue launch-preparation drafts; none of these gates authorizes deployment, publication or spending.
+Native integration, the local StoreKit foundation and launch-preparation drafts are recorded. Release verification and owner decisions remain explicit feature-specific gates; they do not prevent independent source development. Standard progression/core features stay free. Historical deletion cleanup and final accessibility/device acceptance remain launch work, not completed claims. No deployment, publication or spending is authorized.
 
 ## Verification record
 See docs/verification.md for commands, results and remaining manual checks. Routine commits and verified pushes to Arths17/SameTable are authorized. No rules deployment, paid services or publishing authorized. Preserve history and remote-locking; no force-pushes or branch deletions.
